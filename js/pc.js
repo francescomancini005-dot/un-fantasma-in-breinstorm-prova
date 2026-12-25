@@ -103,7 +103,7 @@ function disegna() {
     $('attesa').textContent = (n >= 2 ? `${n} pronti. Il Fantasma sarà estratto a sorte.` : tel < 2 ? `Telefoni collegati: ${tel}. Ne servono almeno due.` : `Telefoni collegati: ${tel}. Per iniziare, almeno due devono toccare il proprio personaggio.`) + (senza > 0 && tel > 1 ? ` ${senza === 1 ? 'Un telefono deve' : senza + ' telefoni devono'} ancora scegliere il personaggio.` : ''); $('riprendi').hidden = !salvata?.S; return;
   }
   const v = veduta(S, null), m = $('mappa');
-  if (primaVolta || !m.firstChild) { m.innerHTML = sfondoMappa() + cornice + '<g id="scia"></g>' + caselleMappa() + '<g id="zone"></g><g id="segni"></g><g id="replay"></g><g id="orme"></g><g id="pedine"></g>'; $('pedine').innerHTML = v.pedine.map(pedinaSVG).join(''); azzeraPedine(); $('fgra').innerHTML = FANTASMA_SVG(64); primaVolta = false; }
+  if (primaVolta || !m.firstChild) { m.innerHTML = sfondoMappa() + cornice + '<g id="zone"></g><g id="scia"></g>' + caselleMappa() + '<g id="segni"></g><g id="replay"></g><g id="orme"></g><g id="pedine"></g>'; $('pedine').innerHTML = v.pedine.map(pedinaSVG).join(''); azzeraPedine(); $('fgra').innerHTML = FANTASMA_SVG(64); primaVolta = false; }
   const moviola = !$('moviola').hidden; if (!moviola) sistemaPedine(v.pedine);
   $('zone').innerHTML = v.fase !== 'fine' && v.registro.every(r => r.vista == null) && v.registro.length < v.apparizioni[0] ? quartieriSVG(v.visto) : '';
   const ulti = v.registro.map((r, i) => r.vista != null ? [r.vista, i + 1] : 0).filter(Boolean).pop();

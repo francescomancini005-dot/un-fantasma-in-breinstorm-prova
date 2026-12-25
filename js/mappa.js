@@ -95,6 +95,9 @@ const pedinaSVG = (p, _, tutte) => {
 };
 // Luogo di un crimine scoperto, e quartieri della segnalazione iniziale.
 const sigillo = id => `<g transform="translate(${CASELLE[id].x} ${CASELLE[id].y})"><circle r="28" fill="#a02a2f" fill-opacity=".22" stroke="#a02a2f" stroke-width="5"/><g transform="translate(-24 -24)"><circle r="13" fill="#a02a2f" stroke="#f3e7c6" stroke-width="2"/><path d="M-5-5L5 5M5-5L-5 5" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/></g></g>`;
-const quartieriSVG = visto => `<g class="avvistato">${[[-600, -600, 1390, 1040], [790, -600, 1410, 1040], [-600, 440, 1390, 1100], [790, 440, 1410, 1100]].map(([x, y, w, h], i) => visto.includes(i) ? '' : `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#1a1006" opacity=".42"/>`).join('')}</g>`;
+const quartieriSVG = visto => visto.map(i => {
+  const x = i % 2 ? 799 : 64, y = i < 2 ? 24 : 449, w = i % 2 ? 747 : 717, h = i < 2 ? 407 : 477, tx = [250, 1408, 432, 1060][i], ty = [40, 429, 914, 914][i];
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="none" stroke="#7a1f24" stroke-width="4" opacity=".6"/><g transform="translate(${tx} ${ty})"><rect x="-136" y="-16" width="272" height="32" rx="16" fill="#7a1f24" stroke="#f3e7c6" stroke-width="2"/><text class="avviso-q" y="6">Il Fantasma è partito da qui?</text></g>`;
+}).join('');
 // Il Fantasma sta sopra la casella, oppure di lato se la casella è vicina al bordo alto.
 const mascheraSVG = (id, extra = '', suolo = CASELLE[id]) => `<g transform="translate(${suolo.y < 90 ? suolo.x - 56 : suolo.x} ${suolo.y < 90 ? suolo.y : suolo.y - 56})"><path ${suolo.y < 90 ? 'transform="rotate(-90)"' : ''} d="M-14 22L0 38 14 22z" fill="#0d1512" stroke="#f2d98a" stroke-width="2"/><circle r="27" fill="#20362d" stroke="#f2d98a" stroke-width="3"/><g transform="translate(0 -2) scale(.46)">${MASCHERA}</g>${extra}</g>`;
