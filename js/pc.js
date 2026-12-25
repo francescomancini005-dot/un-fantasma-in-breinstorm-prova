@@ -1,11 +1,11 @@
-const $ = i => document.getElementById(i), CHIAVE = 'breinstorm-caccia-2';
+const $ = i => document.getElementById(i), CHIAVE = 'breinstorm-partita-3';
 const pers = id => PERSONAGGI.find(p => p.id === id);
 const nuovoCodice = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[b % 24]).join('');
 let salvata = null; try { salvata = JSON.parse(localStorage.getItem(CHIAVE)); } catch {}
-let codice = salvata?.codice || nuovoCodice(), posti = salvata?.posti || {}, S = null, resto = 60, pausa = false, chiPausa = '', chiaveFase = '', ultimoEv = 0;
+let codice = salvata?.codice || nuovoCodice(), posti = salvata?.posti || {}, modo = salvata?.modo || 'indagine', S = null, resto = 60, pausa = false, chiPausa = '', chiaveFase = '', ultimoEv = 0;
 const linee = new Map(); // connessione -> id personaggio
 const collegati = () => new Set(linee.values());
-const salva = () => { try { localStorage.setItem(CHIAVE, JSON.stringify({ codice, posti, S: S && S.fase !== 'fine' ? S : null, resto })); } catch {} };
+const salva = () => { try { localStorage.setItem(CHIAVE, JSON.stringify({ codice, posti, modo, S: S && S.fase !== 'fine' ? S : null, resto })); } catch {} };
 
 // ---- rete
 let peer, tentativi = 0;
@@ -39,7 +39,7 @@ function ricevi(c, d) {
     let id = Object.keys(posti).find(k => posti[k] === token);
     if (d.t === 'prendi' && pers(d.id)) {
       const libero = !posti[d.id] || posti[d.id] === token || !collegati().has(d.id);
-      if (S && S.fase !== 'fine' && ![S.fantasmaId, ...S.pedine.map(p => p.id)].includes(d.id)) return manda(c, { t: 'errore', m: 'La partita è già iniziata: potrai entrare nella prossima.' });
+      if (S && S.fase !== 'fine' && !partecipa(S, d.id)) return manda(c, { t: 'errore', m: 'La partita è già iniziata: potrai entrare nella prossima.' });
       if (!libero) return manda(c, { t: 'errore', m: 'Personaggio già preso da un altro telefono.' });
       if (S && S.fase !== 'fine' && id && id !== d.id) return manda(c, { t: 'errore', m: 'Non puoi cambiare personaggio durante la partita.' });
       if (id) delete posti[id]; posti[d.id] = token; id = d.id;
@@ -49,10 +49,11 @@ function ricevi(c, d) {
   }
   const id = linee.get(c); if (!id) return;
   if (d.t === 'lascia' && !S) { delete posti[id]; linee.set(c, null); return aggiorna(); }
-  if (d.t === 'inizia' && !S) return pronti().length < 2 ? manda(c, { t: 'errore', m: 'Serve almeno un altro giocatore con il personaggio scelto.' }) : inizia();
+  if (d.t === 'inizia' && !S) return pronti().length < minimo() ? manda(c, { t: 'errore', m: `Per iniziare servono almeno ${minimo()} giocatori con il personaggio scelto.` }) : inizia();
   if (d.t === 'pausa' && S && S.fase !== 'fine') return mettiPausa(!!d.v, pers(id).nome);
   if (d.t === 'azione' && S) {
     if (pausa) return manda(c, { t: 'errore', m: 'La partita è in pausa.' });
+    if (inIndagine()) { const e = azioneIndagine(S, id, d.a || {}); return e ? manda(c, { t: 'errore', m: e }) : aggiorna(); }
     const prima = S.registro.length, e = azione(S, id, d.a || {});
     if (e) return manda(c, { t: 'errore', m: e });
     if (S.registro.length > prima) { const m = S.registro.at(-1).mezzo; Suoni.fai(m === 'omnibus' || m === 'vapore' ? m : 'passo'); } aggiorna();
@@ -60,29 +61,30 @@ function ricevi(c, d) {
 }
 // ---- partita
 const pronti = () => Object.keys(posti).filter(id => collegati().has(id));
+const minimo = () => modo === 'indagine' ? MINIMO_INDAGINE : 2;
 function inizia() {
   const chi = pronti().map(id => { const p = pers(id); return { id, nome: p.nome, abilita: p.abilita, colore: p.colore }; });
-  if (chi.length < 2) return; S = nuovaPartita(chi); chiaveFase = ''; ultimoEv = 0; pausa = false; chiusura = null; rivelato = false; fermaReplay(); Suoni.avvia(); primaVolta = true; aggiorna();
+  if (chi.length < minimo()) return; S = modo === 'indagine' ? nuovaIndagine(chi) : nuovaPartita(chi); chiaveFase = ''; ultimoEv = 0; pausa = false; chiusura = null; rivelato = false; fermaReplay(); Suoni.avvia(); primaVolta = true; aggiorna();
 }
 function aggiorna() {
   if (S) {
-    const k = [S.fase, S.turno, S.f.rimaste, S.registro.length].join(); if (k !== chiaveFase) { if (!(S.fase === 'fantasma' && chiaveFase.startsWith('fantasma,' + S.turno) && S.f.rimaste === +chiaveFase.split(',')[2])) resto = S.R.secondi; chiaveFase = k; }
+    passaAllaCaccia(); const k = chiaveDi(S); if (k !== chiaveFase) { if (inIndagine() || !(S.fase === 'fantasma' && chiaveFase.startsWith('fantasma,' + S.turno) && S.f.rimaste === +chiaveFase.split(',')[2])) resto = durataDi(S); chiaveFase = k; }
   }
-  for (const [c, id] of linee) manda(c, S ? { t: 'gioco', tu: id, v: id ? veduta(S, id) : null, pausa, resto } : { t: 'sala', tu: id, presi: pronti() });
+  for (const [c, id] of linee) manda(c, S ? { t: 'gioco', tu: id, v: id ? vedi(S, id) : null, pausa, resto } : { t: 'sala', modo, tu: id, presi: pronti() });
   salva(); disegna();
 }
 setInterval(() => {
   if (!S || S.fase === 'fine' || pausa) return;
-  if (!collegati().has(S.fantasmaId)) { mettiPausa(true); return; }
-  resto--; if (resto <= 10 && resto > 0) Suoni.fai('tic'); if (resto <= 0) { tempoScaduto(S); chiaveFase = ''; aggiorna(); } else tempo();
+  if (!inIndagine() && !collegati().has(S.fantasmaId)) { mettiPausa(true); return; }
+  resto--; if (resto <= 10 && resto > 0) Suoni.fai('tic'); if (resto <= 0) { inIndagine() ? avanti(S) : tempoScaduto(S); chiaveFase = ''; aggiorna(); } else tempo();
 }, 1000);
 function mettiPausa(v, chi = '') { if (!S || S.fase === 'fine') return; pausa = v; chiPausa = v ? chi : ''; if (!v) chiusura = null; Suoni.ferma(v); aggiorna(); }
 // Pannello a tutto schermo: pausa, oppure richiesta di conferma per chiudere la partita.
 let chiusura = null; // null, oppure { ripresa: true se prima della richiesta si stava giocando }
 function pannelloPausa() {
   const q = $('fermo'), su = !!S && pausa && S.fase !== 'fine'; q.hidden = !su; $('pausa').textContent = pausa ? 'Riprendi' : 'Pausa'; if (!su) { q.dataset.k = ''; return; }
-  const via = !collegati().has(S.fantasmaId), k = [!!chiusura, via, chiPausa].join(); if (q.dataset.k === k) return; q.dataset.k = k;
-  q.innerHTML = chiusura ? '<div><h2>Terminare la partita?</h2><p>La caccia in corso andrà persa e tornerete alla schermata iniziale.</p><button id="fNo">Continua a giocare</button><button id="fSi" class="rosso">Termina la partita</button></div>'
+  const via = !inIndagine() && !collegati().has(S.fantasmaId), k = [!!chiusura, via, chiPausa].join(); if (q.dataset.k === k) return; q.dataset.k = k;
+  q.innerHTML = chiusura ? '<div><h2>Terminare la partita?</h2><p>La partita in corso andrà persa e tornerete alla schermata iniziale.</p><button id="fNo">Continua a giocare</button><button id="fSi" class="rosso">Termina la partita</button></div>'
     : `<div><h2>Partita in pausa</h2><p>${via ? 'Il Fantasma è scollegato. Quando rientra dal telefono potete riprendere.' : chiPausa ? `L'ha chiesta ${chiPausa}. Il tempo è fermo.` : 'Il tempo è fermo e nessuno può muoversi.'}</p><button id="fRiprendi" ${via ? 'disabled' : ''}>Riprendi la partita</button><button id="fQr" class="sec">Mostra il QR code</button><button id="fTermina" class="sec">Termina la partita</button></div>`;
   if (chiusura) { $('fSi').onclick = torna; $('fNo').onclick = () => { if (chiusura.ripresa) mettiPausa(false); else { chiusura = null; pannelloPausa(); } }; $('fNo').focus(); }
   else { $('fRiprendi').onclick = () => mettiPausa(false); $('fQr').onclick = () => $('entra').click(); $('fTermina').onclick = chiediFine; $('fRiprendi').focus(); }
@@ -99,12 +101,15 @@ function disegna() {
   const c = collegati(); $('ingresso').hidden = !!S; $('partita').hidden = !S; pannelloPausa();
   if (!S) {
     $('posti').innerHTML = PERSONAGGI.map(p => `<div class="posto ${posti[p.id] && c.has(p.id) ? 'si' : ''}">${ritratto(p, 118)}<div><b>${p.nome}</b><small>${posti[p.id] && c.has(p.id) ? 'Presente' : p.ruolo}</small><em>${p.motto}</em></div></div>`).join('');
-    const n = pronti().length, tel = linee.size, senza = tel - n; $('inizia').disabled = n < 2;
-    $('attesa').textContent = (n >= 2 ? `${n} pronti. Il Fantasma sarà estratto a sorte.` : tel < 2 ? `Telefoni collegati: ${tel}. Ne servono almeno due.` : `Telefoni collegati: ${tel}. Per iniziare, almeno due devono toccare il proprio personaggio.`) + (senza > 0 && tel > 1 ? ` ${senza === 1 ? 'Un telefono deve' : senza + ' telefoni devono'} ancora scegliere il personaggio.` : ''); $('riprendi').hidden = !salvata?.S; return;
+    const n = pronti().length, m = minimo(), tel = linee.size, senza = tel - n; $('inizia').disabled = n < m; $('inizia').textContent = modo === 'indagine' ? 'Inizia l\'indagine' : 'Inizia la caccia';
+    for (const b of document.querySelectorAll('.modo')) { b.classList.toggle('sec', b.dataset.modo !== modo); b.setAttribute('aria-pressed', b.dataset.modo === modo); }
+    $('attesa').textContent = (n >= m ? `${n} pronti. ${modo === 'indagine' ? 'L\'assassino' : 'Il Fantasma'} sarà estratto a sorte.` : tel < m ? `Telefoni collegati: ${tel}. Ne servono almeno ${m}.` : `Telefoni collegati: ${tel}. Per iniziare, almeno ${m} devono toccare il proprio personaggio.`) + (senza > 0 && tel > 1 ? ` ${senza === 1 ? 'Un telefono deve' : senza + ' telefoni devono'} ancora scegliere il personaggio.` : ''); $('riprendi').hidden = !salvata?.S; return;
   }
-  const v = veduta(S, null), m = $('mappa');
+  const ind = inIndagine(), v = vedi(S, null), m = $('mappa'); $('partita').dataset.modo = ind ? 'indagine' : 'caccia'; if (!ind) $('riunione').hidden = true;
   if (primaVolta || !m.firstChild) { m.innerHTML = sfondoMappa() + cornice + '<g id="zone"></g><g id="scia"></g>' + caselleMappa() + '<g id="segni"></g><g id="replay"></g><g id="orme"></g><g id="pedine"></g>'; $('pedine').innerHTML = v.pedine.map(pedinaSVG).join(''); azzeraPedine(); $('fgra').innerHTML = FANTASMA_SVG(64); primaVolta = false; }
   const moviola = !$('moviola').hidden; if (!moviola) sistemaPedine(v.pedine);
+  for (const p of v.pedine) m.querySelector(`[data-p="${p.id}"]`).classList.toggle('manca', !p.fatto && ['investigatori', 'indagine'].includes(v.fase));
+  if (ind) { tempo(); return disegnaIndagine(v); }
   $('zone').innerHTML = v.fase !== 'fine' && v.registro.every(r => r.vista == null) && v.registro.length < v.apparizioni[0] ? quartieriSVG(v.visto) : '';
   const ulti = v.registro.map((r, i) => r.vista != null ? [r.vista, i + 1] : 0).filter(Boolean).pop();
   if (!moviola) $('segni').innerHTML = v.blocchi.map(b => `<path d="M-20-20L20 20M20-20L-20 20" transform="translate(${CASELLE[b].x} ${CASELLE[b].y})" stroke="#a02a2f" stroke-width="7" stroke-linecap="round"/>`).join('')
@@ -135,15 +140,17 @@ function scena(titolo, testo, durata, sbarre) {
 let chiudiG;
 function giornale(html, durata) { clearTimeout(chiudiG); $('giornale').firstElementChild.innerHTML = html; $('giornale').hidden = false; if (durata) chiudiG = setTimeout(() => { $('giornale').hidden = true; }, durata); }
 const usate = [];
-function prima(e) { let l = NOTIZIE.map((_, i) => i).filter(i => !usate.includes(i)); if (!l.length) { usate.length = 0; l = [0]; } const i = l[rnd(l.length)]; usate.push(i); Suoni.fai('crimine'); giornale(`<p class="testata">La Gazzetta di Perugia</p><h2>${NOTIZIE[i][0]}</h2><p>${NOTIZIE[i][1]}</p><p><b>Crimine ${e.numero} di ${S.R.crimini}.</b> ${e.numero < S.R.crimini ? 'Il luogo si scoprirà dopo la prossima mossa del Fantasma.' : ''}</p>`, 8000); }
+function notizia() { let l = NOTIZIE.map((_, i) => i).filter(i => !usate.includes(i)); if (!l.length) { usate.length = 0; l = [0]; } const i = l[rnd(l.length)]; usate.push(i); return i; }
+function prima(e) { const i = notizia(); Suoni.fai('crimine'); giornale(`<p class="testata">La Gazzetta di Perugia</p><h2>${NOTIZIE[i][0]}</h2><p>${NOTIZIE[i][1]}</p><p><b>Crimine ${e.numero} di ${S.R.crimini}.</b> ${e.numero < S.R.crimini ? 'Il luogo si scoprirà dopo la prossima mossa del Fantasma.' : ''}</p>`, 8000); }
 function finale(v) {
   const vinto = v.esito.chi === 'investigatori'; Suoni.fai(vinto ? 'vittoria' : 'beffa');
-  giornale(`<p class="testata">La Gazzetta di Perugia</p><h2>${vinto ? 'Fantasma in manette!' : 'Il Fantasma la fa franca!'}</h2>${vinto ? FANTASMA_SVG(120) : ritratto(pers(v.fantasmaId), 120)}<p>${v.esito.testo}</p><p>Sotto il cappello c'era ${v.fantasmaNome}.</p><button id="g1">Nuova partita</button><button id="g2" class="sec">Rivedi il percorso</button>`);
+  giornale(`<p class="testata">La Gazzetta di Perugia</p><h2>${vinto ? 'Fantasma in manette!' : 'Il Fantasma la fa franca!'}</h2>${vinto ? FANTASMA_SVG(120) : ritratto(pers(v.fantasmaId), 120)}<p>${v.esito.testo}</p><p>Sotto il cappello c'era ${v.fantasmaNome}.${S.caso ? ` ${S.caso.risolto ? `Il caso era stato risolto il giorno ${S.caso.risolto.giorno}.` : 'Il caso era rimasto irrisolto.'}` : ''}</p><button id="g1">Nuova partita</button><button id="g2" class="sec">Rivedi il percorso</button>`);
   $('g1').onclick = torna; $('g2').onclick = () => rivedi(v, () => finale(v)); $('esci').textContent = 'Nuova partita';
 }
 function torna() { fermaReplay(); S = null; salvata = null; pausa = false; chiusura = null; chiPausa = ''; Suoni.ferma(false); $('esci').textContent = 'Termina'; $('giornale').hidden = $('scena').hidden  = true; primaVolta = true; aggiorna(); }
 $('inizia').onclick = inizia;
-$('riprendi').onclick = () => { S = salvata.S; resto = salvata.resto; ultimoEv = S.eventi.at(-1)?.n || 0; chiaveFase = [S.fase, S.turno, S.f.rimaste, S.registro.length].join(); salvata = null; primaVolta = true; Suoni.avvia(); mettiPausa(true); };
+for (const b of document.querySelectorAll('.modo')) b.onclick = () => { modo = b.dataset.modo; aggiorna(); };
+$('riprendi').onclick = () => { S = salvata.S; resto = salvata.resto; ultimoEv = S.eventi.at(-1)?.n || 0; chiaveFase = chiaveDi(S); salvata = null; primaVolta = true; Suoni.avvia(); mettiPausa(true); };
 $('pausa').onclick = () => mettiPausa(!pausa);
 $('audio').onclick = () => { Suoni.avvia(); $('audio').textContent = Suoni.alterna() ? 'Musica attiva' : 'Musica spenta'; };
 $('entra').onclick = () => { giornale(`<p class="testata">Rientra nella partita</p><div style="width:280px;margin:16px auto">${qrSVG()}</div><p>Stanza ${codice}</p><button id="g1">Chiudi</button>`); $('g1').onclick = () => { $('giornale').hidden = true; }; };

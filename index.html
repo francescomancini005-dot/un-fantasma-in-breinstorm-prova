@@ -1,23 +1,27 @@
 <!DOCTYPE html>
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Un fantasma in Breinstorm</title>
-<link rel="stylesheet" href="stile.css?v=1798162517"><link rel="stylesheet" href="pc.css?v=1798162517"></head><body>
+<link rel="stylesheet" href="stile.css?v=1798163396"><link rel="stylesheet" href="pc.css?v=1798163396"></head><body>
 <main id="ingresso">
   <section class="copertina"><svg id="fondale" viewBox="380 120 900 640" preserveAspectRatio="xMidYMid slice" aria-hidden="true"></svg>
     <div class="titolo"><div class="targa"><img src="logo-inciso.png" alt="Breinstorm"></div><h1>Un fantasma in Breinstorm</h1><p>Si aggira per Perugia. Prendetelo prima che colpisca ancora.</p></div></section>
   <section class="banco">
     <div class="qr"><div id="qr"></div><p>Inquadra il codice con il telefono</p><p class="codice" id="codice">Collegamento in corso</p></div>
     <div class="sala"><h2>La squadra</h2><div id="posti"></div>
-      <div class="modi"><button class="modo attivo">Caccia</button><button class="modo sec" disabled>Indagine e caccia (in arrivo)</button></div>
+      <div class="modi"><button class="modo" data-modo="indagine"><b>Indagine e caccia</b><small>L'assassino è uno di voi: indizi, voto e poi la caccia. Da 3 a 8 giocatori, circa 40 minuti.</small></button><button class="modo" data-modo="caccia"><b>Caccia</b><small>Subito all'inseguimento del Fantasma. Da 2 a 8 giocatori, circa 20 minuti.</small></button></div>
       <div class="avvio"><button id="inizia" disabled>Inizia la caccia</button><button id="riprendi" class="sec" hidden>Riprendi la partita interrotta</button><p id="attesa" role="status"></p></div></div>
   </section>
 </main>
 <main id="partita" hidden>
-  <div id="tavolo"><div id="moviola" hidden><b>Il percorso segreto</b><span id="mtesto" role="status"></span><button id="msalta" class="sec">Salta</button></div><svg id="mappa" viewBox="55 15 1500 920" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Mappa di Perugia"></svg></div>
+  <div id="tavolo"><div id="moviola" hidden><b>Il percorso segreto</b><span id="mtesto" role="status"></span><button id="msalta" class="sec">Salta</button></div><svg id="mappa" viewBox="55 15 1500 920" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Mappa di Perugia"></svg>
+    <div id="riunione" hidden></div>
+    <div id="legenda"><span><svg viewBox="0 0 44 12"><path d="M2 6H42" stroke="#e08a2c" stroke-width="5" stroke-dasharray="9 6"/></svg>A piedi</span><span><svg viewBox="0 0 44 12"><path d="M2 6H42" stroke="#25a890" stroke-width="6"/></svg>Omnibus</span><span><svg viewBox="0 0 44 12"><path d="M2 6H42" stroke="#e5444f" stroke-width="8"/><path d="M2 6H42" stroke="#f6dcae" stroke-width="2" stroke-dasharray="3 6"/></svg>Minimetrò</span><span class="solo-caccia"><svg viewBox="0 0 44 12"><path d="M4 6H42" stroke="#f1e4c3" stroke-width="4" stroke-dasharray="1 8" stroke-linecap="round"/></svg>Cunicolo, solo Fantasma</span><span class="solo-caccia"><svg viewBox="0 0 24 24" class="q"><path d="M2 21h20M6 20V6h12v14z" fill="#f1e4c3" stroke="#f1e4c3" stroke-width="3"/></svg>Nascondiglio</span><span class="solo-indagine"><svg viewBox="0 0 24 24" class="q" fill="none" stroke="#e0a526" stroke-width="3.5"><circle cx="10" cy="10" r="7"/><path d="M15 15l7 7"/></svg>Indizio da raccogliere</span><span><svg viewBox="0 0 24 24" class="q"><circle cx="12" cy="12" r="11" fill="#a02a2f"/><path d="M8 8l8 8M16 8l-8 8" stroke="#fff" stroke-width="3"/></svg>Luogo di un crimine</span><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></div></div>
   <aside>
     <header><h1>Un fantasma in Breinstorm</h1><div class="stato"><div><p id="turno"></p><p id="fase" role="status"></p></div><div id="tempo" aria-label="Secondi rimasti"></div></div></header>
-    <section class="fantasma"><div id="fgra"></div><div><h2>Il Fantasma</h2><p id="fnome"></p><p id="fris"></p></div><div id="crimini" aria-label="Crimini compiuti"></div></section>
-    <section><h3>Diario delle mosse</h3><ol id="diario"></ol></section>
-    <section class="lista"><h3>Investigatori</h3><div id="squadra"></div></section>
+    <section class="solo-indagine caso"><h3>Il caso</h3><p id="vittima"></p><ul id="armi"></ul></section>
+    <section class="solo-indagine"><h3>Sospettati</h3><div id="sospettati"></div></section>
+    <section class="fantasma solo-caccia"><div id="fgra"></div><div><h2>Il Fantasma</h2><p id="fnome"></p><p id="fris"></p></div><div id="crimini" aria-label="Crimini compiuti"></div></section>
+    <section class="solo-caccia"><h3>Diario delle mosse</h3><ol id="diario"></ol></section>
+    <section class="lista solo-caccia"><h3>Investigatori</h3><div id="squadra"></div></section>
     <section class="cronaca"><h3>Ultime notizie</h3><ul id="cronaca"></ul></section>
     <footer><button id="pausa" class="sec">Pausa</button><button id="audio" class="sec">Musica attiva</button><button id="entra" class="sec">QR code</button><button id="esci" class="sec">Termina</button></footer>
   </aside>
@@ -26,6 +30,6 @@
 <div id="scena" hidden></div>
 <div id="giornale" hidden><article></article></div>
 <p class="crediti">Dati della mappa © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></p>
-<script src="vendor/peerjs.min.js?v=1798162517"></script><script src="vendor/qrcode.js?v=1798162517"></script>
-<script src="js/dati.js?v=1798162517"></script><script src="js/motore.js?v=1798162517"></script><script src="js/personaggi.js?v=1798162517"></script><script src="js/geografia.js?v=1798162517"></script><script src="js/mappa.js?v=1798162517"></script><script src="js/rete.js?v=1798162517"></script><script src="js/suoni.js?v=1798162517"></script><script src="js/animazioni.js?v=1798162517"></script><script src="js/pc.js?v=1798162517"></script>
+<script src="vendor/peerjs.min.js?v=1798163396"></script><script src="vendor/qrcode.js?v=1798163396"></script>
+<script src="js/dati.js?v=1798163396"></script><script src="js/motore.js?v=1798163396"></script><script src="js/personaggi.js?v=1798163396"></script><script src="js/geografia.js?v=1798163396"></script><script src="js/mappa.js?v=1798163396"></script><script src="js/rete.js?v=1798163396"></script><script src="js/suoni.js?v=1798163396"></script><script src="js/animazioni.js?v=1798163396"></script><script src="js/casi.js?v=1798163396"></script><script src="js/tratti.js?v=1798163396"></script><script src="js/indagine.js?v=1798163396"></script><script src="js/indagine-pc.js?v=1798163396"></script><script src="js/pc.js?v=1798163396"></script>
 </body></html>

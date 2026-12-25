@@ -4,16 +4,31 @@ function curva(a, b, piega) {
   const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1, mx = (a.x + b.x) / 2 - dy / L * piega, my = (a.y + b.y) / 2 + dx / L * piega;
   return `M${a.x} ${a.y}Q${mx.toFixed(1)} ${my.toFixed(1)} ${b.x} ${b.y}`;
 }
-// Pieghe, macchie di tè e bordi bruniti. Stanno sotto le caselle, così i numeri restano leggibili.
-function usura(dettagli) {
+// Pieghe leggere e bordi bruniti. Stanno sotto le caselle, così i numeri restano leggibili.
+function usura() {
   const pieghe = 'M430 -600V1540M805 -600V1540M1180 -600V1540M-600 320H2200M-600 630H2200';
-  let o = `<path d="${pieghe}" stroke="#5a3a14" stroke-width="9" opacity=".16"/><path d="${pieghe}" transform="translate(3 2)" stroke="#fff" stroke-width="2.5" opacity=".35"/>`;
-  if (dettagli) o += [[250, 760, 62], [1010, 590, 70], [1330, 190, 54], [690, 160, 40]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#7a4a14" opacity=".1"/><circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="#5a3208" stroke-width="5" opacity=".28"/><circle cx="${x + 3}" cy="${y - 2}" r="${r - 6}" fill="none" stroke="#5a3208" stroke-width="1.5" opacity=".22"/>`).join('');
-  return o + `<defs><radialGradient id="brunitura" gradientUnits="userSpaceOnUse" cx="800" cy="466" r="1150"><stop offset=".55" stop-color="#3a2008" stop-opacity="0"/><stop offset="1" stop-color="#3a2008" stop-opacity=".62"/></radialGradient></defs><rect x="-600" y="-600" width="2800" height="2140" fill="#8a5a1c" opacity=".1"/><rect x="-600" y="-600" width="2800" height="2140" fill="url(#brunitura)"/>`;
+  const o = `<path d="${pieghe}" stroke="#5a3a14" stroke-width="7" opacity=".09"/><path d="${pieghe}" transform="translate(3 2)" stroke="#fff" stroke-width="2.5" opacity=".35"/>`;
+  return o + `<defs><radialGradient id="brunitura" gradientUnits="userSpaceOnUse" cx="800" cy="466" r="1150"><stop offset=".55" stop-color="#3a2008" stop-opacity="0"/><stop offset="1" stop-color="#3a2008" stop-opacity=".45"/></radialGradient></defs><rect x="-600" y="-600" width="2800" height="2140" fill="#8a5a1c" opacity=".1"/><rect x="-600" y="-600" width="2800" height="2140" fill="url(#brunitura)"/>`;
 }
 // Linee uguali per la mappa e per le mosse animate.
 const coppiePiedi = new Set(LINEE.piedi.map(p => p.slice().sort().join()));
 const curvaLinea = (m, a, b) => curva(CASELLE[a], CASELLE[b], m === 'piedi' ? 5 : m === 'cunicolo' ? 40 : coppiePiedi.has([a, b].sort().join()) ? 26 : 16);
+const nodo = (d, extra = '') => { const g = document.createElementNS('http://www.w3.org/2000/svg', 'g'); g.innerHTML = `<path d="${d}" fill="none" ${extra}/>`; return g.firstChild; };
+// La strada tra due caselle, uguale alla linea disegnata sulla mappa. Restituisce il punto a una frazione t da 0 a 1.
+let mini = null;
+function rotta(da, a, mezzo) {
+  const A = CASELLE[da], B = CASELLE[a], retta = t => ({ x: A.x + (B.x - A.x) * t, y: A.y + (B.y - A.y) * t });
+  const lega = m => LINEE[m]?.find(([x, y]) => (x === da && y === a) || (x === a && y === da)), m = lega(mezzo) ? mezzo : mezzo === 'nero' ? Object.keys(LINEE).find(lega) : null;
+  if (!m) return { d: `M${A.x} ${A.y}L${B.x} ${B.y}`, punto: retta };
+  if (m === 'vapore') {
+    if (!mini) { const p = nodo(linea(GEO.mini)), L = p.getTotalLength(); mini = Array.from({ length: 601 }, (_, i) => p.getPointAtLength(L * i / 600)); }
+    const vicino = c => mini.reduce((m, p, i) => { const d = Math.hypot(p.x - c.x, p.y - c.y); return d < m[0] ? [d, i] : m; }, [1e9, 0])[1], i = vicino(A), j = vicino(B);
+    const tratto = i < j ? mini.slice(i, j + 1) : mini.slice(j, i + 1).reverse();
+    return { d: 'M' + tratto.map(p => p.x.toFixed(1) + ' ' + p.y.toFixed(1)).join('L'), punto: t => tratto[Math.round(t * (tratto.length - 1))] };
+  }
+  const [x, y] = lega(m), d = curvaLinea(m, x, y), p = nodo(d), L = p.getTotalLength();
+  return { d, punto: t => p.getPointAtLength(L * (x === da ? t : 1 - t)) };
+}
 function sfondoMappa(dettagli = true) {
   const G = GEO, dd = (s, st) => `<path d="${linea(s)}" ${st}/>`;
   let o = `<rect x="-600" y="-600" width="2800" height="2140" fill="#e4d2a4"/>`;
@@ -25,13 +40,14 @@ function sfondoMappa(dettagli = true) {
   const dentro = (s, w) => dd(s, `fill="none" stroke="#f3e7c6" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"`);
   o += strada(G.C, 3) + strada(G.B, 5) + strada(G.A, 8) + dentro(G.C, 3) + dentro(G.B, 5) + dentro(G.A, 8);
   o += dd(G.rail, 'fill="none" stroke="#5b4a33" stroke-width="4"') + dd(G.rail, 'fill="none" stroke="#e4d2a4" stroke-width="2" stroke-dasharray="9 9"');
+  // Un velo chiaro spinge indietro strade ed edifici: in primo piano restano solo i percorsi del gioco.
+  o += '<rect x="-600" y="-600" width="2800" height="2140" fill="#efe2bd" opacity=".5"/>';
   o += LINEE.cunicolo.map(([a, b]) => `<path d="${curvaLinea('cunicolo', a, b)}" fill="none" stroke="#1c1a17" stroke-width="3" stroke-dasharray="2 9" stroke-linecap="round"/>`).join('');
-  o += LINEE.piedi.map(([a, b]) => `<path d="${curvaLinea('piedi', a, b)}" fill="none" stroke="#fff6da" stroke-width="7" opacity=".75"/><path d="${curvaLinea('piedi', a, b)}" fill="none" stroke="#8f4a06" stroke-width="3.6" stroke-dasharray="8 5"/>`).join('');
-  o += LINEE.omnibus.map(([a, b]) => { const d = curvaLinea('omnibus', a, b); return `<path d="${d}" fill="none" stroke="#f3e7c6" stroke-width="8" opacity=".75"/><path d="${d}" fill="none" stroke="#1d6f62" stroke-width="4.5"/>`; }).join('');
-  const m = linea(G.mini); o += `<path d="${m}" fill="none" stroke="#4a1016" stroke-width="10"/><path d="${m}" fill="none" stroke="#c23a45" stroke-width="6"/><path d="${m}" fill="none" stroke="#f6dcae" stroke-width="2" stroke-dasharray="3 10"/>`;
-  if (dettagli) o += VIE.map(([n, x, y, x2, y2], i) => `<path id="via${i}" d="M${x} ${y - 9}L${x2} ${y2 - 9}" fill="none"/><text class="via"><textPath href="#via${i}">${n}</textPath></text>`).join('');
+  o += LINEE.piedi.map(([a, b]) => `<path d="${curvaLinea('piedi', a, b)}" fill="none" stroke="#fffaf0" stroke-width="9" opacity=".85"/><path d="${curvaLinea('piedi', a, b)}" fill="none" stroke="#9a4e05" stroke-width="4.4" stroke-dasharray="9 6"/>`).join('');
+  o += LINEE.omnibus.map(([a, b]) => { const d = curvaLinea('omnibus', a, b); return `<path d="${d}" fill="none" stroke="#fffaf0" stroke-width="11" opacity=".85"/><path d="${d}" fill="none" stroke="#0f7a69" stroke-width="6.5"/>`; }).join('');
+  const m = linea(G.mini); o += `<path d="${m}" fill="none" stroke="#4a1016" stroke-width="14"/><path d="${m}" fill="none" stroke="#d0303d" stroke-width="9"/><path d="${m}" fill="none" stroke="#f6dcae" stroke-width="2" stroke-dasharray="3 10"/>`;
   o += '<path d="M790 -600V1540M-600 440H2200" stroke="#7a1f24" stroke-width="2.5" stroke-dasharray="16 7 3 7" opacity=".55"/>' + [[100, 72], [1345, 66], [100, 905], [1500, 905]].map(([x, y], i) => `<text class="rione" x="${x}" y="${y}">${QUARTIERI[i]}</text>`).join('');
-  return o + usura(dettagli);
+  return o + usura();
 }
 // Nomi dei luoghi: per ciascuno si prova sotto, sopra e di lato, e si tiene il posto più libero.
 const ETICHETTE = (() => {
@@ -91,13 +107,18 @@ const pedinaSVG = (p, _, tutte) => {
   const c = CASELLE[p.pos], q = PERSONAGGI.find(x => x.id === p.id), l = disponi(tutte)[p.id];
   return `<g class="pedina" data-p="${p.id}" style="transform:translate(${c.x}px,${c.y}px)"><g class="veicolo"></g><g class="punta" style="transform:rotate(${Math.atan2(l.y, l.x)}rad)"><path d="M21 0L44 -13V13z" fill="${p.colore}" stroke="#1a120a" stroke-width="2"/></g><g class="gettone" style="transform:translate(${l.x}px,${l.y}px)">${q
     ? ritratto(q, 60).replace('<svg ', '<svg x="-30" y="-30" ')
-    : `<circle r="24" fill="#d9c79c" stroke="${p.colore}" stroke-width="4"/><g transform="translate(0 40)">${ELMETTO}</g><text y="19">${p.nome.split(' ')[1]}</text>`}</g></g>`;
+    : `<circle r="24" fill="#d9c79c" stroke="${p.colore}" stroke-width="4"/><g transform="translate(0 40)">${ELMETTO}</g><text y="19">${p.sigla}</text>`}</g></g>`;
 };
 // Luogo di un crimine scoperto, e quartieri della segnalazione iniziale.
 const sigillo = id => `<g transform="translate(${CASELLE[id].x} ${CASELLE[id].y})"><circle r="28" fill="#a02a2f" fill-opacity=".22" stroke="#a02a2f" stroke-width="5"/><g transform="translate(-24 -24)"><circle r="13" fill="#a02a2f" stroke="#f3e7c6" stroke-width="2"/><path d="M-5-5L5 5M5-5L-5 5" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/></g></g>`;
-const quartieriSVG = visto => visto.map(i => {
+const quartieriSVG = visto => visto.length > 3 ? '' : visto.map(i => {
   const x = i % 2 ? 799 : 64, y = i < 2 ? 24 : 449, w = i % 2 ? 747 : 717, h = i < 2 ? 407 : 477, tx = [250, 1408, 432, 1060][i], ty = [40, 429, 914, 914][i];
   return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="none" stroke="#7a1f24" stroke-width="4" opacity=".6"/><g transform="translate(${tx} ${ty})"><rect x="-136" y="-16" width="272" height="32" rx="16" fill="#7a1f24" stroke="#f3e7c6" stroke-width="2"/><text class="avviso-q" y="6">Il Fantasma è partito da qui?</text></g>`;
 }).join('');
 // Il Fantasma sta sopra la casella, oppure di lato se la casella è vicina al bordo alto.
 const mascheraSVG = (id, extra = '', suolo = CASELLE[id]) => `<g transform="translate(${suolo.y < 90 ? suolo.x - 56 : suolo.x} ${suolo.y < 90 ? suolo.y : suolo.y - 56})"><path ${suolo.y < 90 ? 'transform="rotate(-90)"' : ''} d="M-14 22L0 38 14 22z" fill="#0d1512" stroke="#f2d98a" stroke-width="2"/><circle r="27" fill="#20362d" stroke="#f2d98a" stroke-width="3"/><g transform="translate(0 -2) scale(.46)">${MASCHERA}</g>${extra}</g>`;
+// Lente: qui c'è un indizio da raccogliere.
+const lente = id => `<g transform="translate(${CASELLE[id].x} ${CASELLE[id].y})"><circle class="lente" r="27" fill="none" stroke="#e0a526" stroke-width="7"/><circle r="31" fill="none" stroke="#5b3d10" stroke-width="1.5"/><g transform="translate(23 -23)"><circle r="15" fill="#12352b" stroke="#e0a526" stroke-width="2.5"/><circle cx="-2" cy="-2" r="5.5" fill="#fff6da" stroke="#e0a526" stroke-width="2.5"/><path d="M2.5 2.5L8 8" stroke="#e0a526" stroke-width="3.5" stroke-linecap="round"/></g></g>`;
+const COLORI = { piedi: '#a4560a', omnibus: '#12806f', vapore: '#d0303d', cunicolo: '#1c1a17' };
+// Strade che si possono prendere in questo turno, in evidenza sopra una mappa attenuata.
+const stradeAperte = (da, mosse) => '<rect x="-600" y="-600" width="2800" height="2140" fill="#eadcb4" opacity=".68"/>' + mosse.map(x => { const d = rotta(da, x.a, x.mezzo).d; return `<path d="${d}" fill="none" stroke="#fff" stroke-width="15" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${COLORI[x.mezzo]}" stroke-width="8" stroke-linecap="round" ${x.mezzo === 'piedi' ? 'stroke-dasharray="12 11"' : x.mezzo === 'cunicolo' ? 'stroke-dasharray="1 13"' : ''}/>`; }).join('');

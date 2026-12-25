@@ -1,0 +1,41 @@
+// Schermate dell'indagine sul PC: fascicolo a lato, bacheca, voto e soluzione del caso.
+const inIndagine = () => S?.modo === 'indagine';
+const chiaveDi = s => s.modo === 'indagine' ? ['i', s.fase, s.giorno, s.giro].join() : [s.fase, s.turno, s.f.rimaste, s.registro.length].join();
+const durataDi = s => s.modo === 'indagine' ? DURATE[s.fase] : s.R.secondi;
+const vedi = (s, id) => s.modo === 'indagine' ? vedutaIndagine(s, id) : veduta(s, id);
+const partecipa = (s, id) => s.modo === 'indagine' ? s.pedine.some(p => p.id === id) : s.fantasmaId === id || s.pedine.some(p => p.id === id || p.guida === id);
+// Quando il caso è chiuso, la stessa partita continua come caccia.
+function passaAllaCaccia() { if (inIndagine() && S.fase === 'caccia') { S = creaCaccia(S); primaVolta = true; chiaveFase = ''; ultimoEv = 0; $('riunione').hidden = true; Suoni.fai('campana'); } }
+
+const FASI = { ruoli: 'Leggete il vostro ruolo segreto', indagine: 'Cercate gli indizi', riunione: 'Riunione: confrontate gli indizi', voto: 'Si vota in segreto', esito: 'Ecco il verdetto', caso: 'Il caso è chiuso' };
+const volto = (id, d) => ritratto(pers(id), d), nome = id => pers(id).nome;
+const voci = (v, f) => v.bacheca.filter(f), mini_ = (b, d = 46) => `<span class="voce" title="${nome(b.chi)}, casella ${b.casella + 1}">${volto(b.chi, d)}<i>${b.casella + 1}</i></span>`;
+function disegnaIndagine(v) {
+  const c = collegati(), mancano = v.pedine.filter(p => !p.fatto).length;
+  $('turno').textContent = `Indagine, giorno ${v.giorno} di ${v.giorni}`;
+  $('fase').textContent = pausa ? 'Partita in pausa' : v.fase === 'indagine' ? `Giro ${v.giro} di ${v.giri}: ${mancano === 1 ? 'manca 1 mossa' : `mancano ${mancano} mosse`}` : FASI[v.fase];
+  $('segni').innerHTML = v.delitti.map(sigillo).join('') + v.punti.map(lente).join('');
+  $('zone').innerHTML = $('scia').innerHTML = ''; if (v.fase !== 'indagine' && $('giornale').dataset.notte) { $('giornale').hidden = true; delete $('giornale').dataset.notte; }
+  $('vittima').innerHTML = `<b>${VITTIME[v.vittima][0]}</b>, ${VITTIME[v.vittima][1]}.`;
+  $('armi').innerHTML = v.armi.map(a => { const n = voci(v, b => b.tipo === 'arma' && b.arma === a).length; return `<li class="${n ? 'dubbia' : ''}">${ARMI[a]}${n ? `<i>esclusa da ${n}</i>` : ''}</li>`; }).join('');
+  const conta = (k, x) => voci(v, b => b.cat === k && b.val === x).length;
+  $('sospettati').innerHTML = `<div class="riga capo"><span></span><b>La bacheca dice</b><span class="tt">${v.categorie.map(k => { const a = conta(k, 0), b = conta(k, 1); return `<span class="bil" title="${CATEGORIE[k].nome}"><i class="v0">${a}</i><i class="v1">${b}</i></span>`; }).join('')}</span></div>`
+    + v.pedine.map(p => `<div class="riga ${p.arrestato ? 'arrestato' : ''} ${c.has(p.id) ? '' : 'via'} ${v.fase === 'indagine' && !p.fatto ? 'manca' : ''}">${volto(p.id, 44)}<div><b>${p.nome}</b><small>${p.arrestato ? 'Innocente, in cella' : `${p.pos + 1}, ${CASELLE[p.pos].nome}`}</small></div><span class="tt">${v.categorie.map(k => segno(k, v.tratti[p.id][k])).join('')}</span></div>`).join('');
+  $('cronaca').innerHTML = v.eventi.slice(-3).reverse().map(e => `<li>${e.testo}</li>`).join('');
+  pannelloCaso(v);
+  for (const e of v.eventi) if (e.n > ultimoEv) { ultimoEv = e.n; if (e.tipo === 'delitto') Suoni.fai('crimine'); else if (e.tipo === 'notte' && v.fase === 'indagine') { const i = notizia(); Suoni.fai('crimine'); giornale(`<p class="testata">La Gazzetta di Perugia</p><h2>${NOTIZIE[i][0]}</h2><p>${NOTIZIE[i][1]}</p><p><b>Giorno ${v.giorno}. Nuovi indizi sulla mappa, e ${v.oggi.length > 1 ? 'due nuovi tratti' : 'un nuovo tratto'} da controllare.</b></p>`, 7000); $('giornale').dataset.notte = 1; } else if (e.tipo === 'riunione') Suoni.fai('campana'); else if (e.tipo === 'voto') Suoni.fai(v.esitoVoto?.giusto ? 'vittoria' : 'beffa'); }
+}
+function pannelloCaso(v) {
+  const q = $('riunione'), su = v.fase !== 'indagine'; q.hidden = !su; if (!su) { q.dataset.k = ''; return; }
+  const n = v.pedine.length, liberi = v.pedine.filter(p => !p.arrestato), pronti = `${v.pronti.length} di ${n}`, k = JSON.stringify([v.fase, v.pronti, v.votato, v.bacheca.length, v.giorno]); if (q.dataset.k === k) return;
+  const nuova = !(q.dataset.k || '').startsWith(`["${v.fase}"`); q.dataset.k = k; let o = '';
+  if (v.fase === 'ruoli') o = `<p class="occhiello">Un delitto a Perugia: ${CASELLE[v.delitti[0]].nome}</p><h2>${VITTIME[v.vittima][0]}</h2><p class="sotto-t">${VITTIME[v.vittima][1]}. L'assassino è uno di voi.</p>
+    <ol class="passi"><li><b>Indagate</b>Andate nei luoghi con la lente. L'indizio compare solo sul vostro telefono.</li><li><b>Confrontatevi</b>In riunione dite che cosa avete trovato. Il colpevole può mentire e inquinare le prove.</li><li><b>Accusate</b>Votate chi è stato e con quale arma. Chi viene accusato per errore finisce in cella.</li><li><b>Inseguite</b>Prima risolvete il caso, più facile sarà la caccia al Fantasma.</li></ol>
+    <p class="conta">Sul telefono leggete il vostro ruolo segreto. Pronti: ${pronti}</p>`;
+  if (v.fase === 'riunione') o = `<h2>La bacheca</h2><p class="sotto-t">Che cosa sappiamo dell'assassino? Accanto a ogni volto c'è la casella dell'indizio.</p><div class="bacheca">${v.categorie.map(x => `<section class="${v.oggi.includes(x) ? '' : 'ieri'}"><h3>${CATEGORIE[x].nome}</h3>${[0, 1].map(y => `<div class="lato">${segno(x, y, true)}<div>${voci(v, b => b.cat === x && b.val === y).map(b => mini_(b)).join('') || '<em>nessun indizio</em>'}</div></div>`).join('')}</section>`).join('')}
+    <section class="larga"><h3>Armi escluse, secondo chi</h3><div class="armi-b">${v.armi.map(a => { const l = voci(v, b => b.tipo === 'arma' && b.arma === a); return `<div class="${l.length ? 'esclusa' : ''}"><b>${ARMI[a]}</b><div>${l.map(b => mini_(b, 40)).join('') || '<em>nessuno la esclude</em>'}</div></div>`; }).join('')}</div></section></div><p class="conta">Quando avete finito, premete "Pronto a votare" sul telefono. Pronti: ${pronti}</p>`;
+  if (v.fase === 'voto') o = `<h2>Chi è stato?</h2><p class="sotto-t">Votate in segreto dal telefono. Con un pareggio nessuno viene arrestato.</p><div class="urna">${liberi.map(p => `<figure class="${v.votato.includes(p.id) ? 'votato' : ''}">${volto(p.id, 150)}<figcaption>${p.nome}<small>${v.votato.includes(p.id) ? 'Ha votato' : 'Sta pensando'}</small></figcaption></figure>`).join('')}</div>`;
+  if (v.fase === 'esito') { const e = v.esitoVoto; o = `<h2>${!e.accusato ? 'Nessun arresto' : e.giusto ? `${nome(e.accusato)} è il Fantasma!` : `${nome(e.accusato)} era innocente`}</h2><p class="sotto-t">${!e.accusato ? 'La squadra non è d\'accordo. Il Fantasma ne approfitta.' : e.giusto ? 'La maschera è caduta.' : 'Il vero assassino è ancora tra voi. Dalla cella si continua a indagare, ma non si vota.'}</p><div class="urna">${Object.keys(e.voti).concat(e.accusato && !e.voti[e.accusato] ? [e.accusato] : []).filter((x, i, l) => l.indexOf(x) === i).map(id => `<figure class="${id === e.accusato ? (e.giusto ? 'preso' : 'sbagliato') : ''}">${volto(id, 130)}<figcaption>${nome(id)}<small>${e.conteggio[id] ? `${e.conteggio[id]} ${e.conteggio[id] === 1 ? 'voto' : 'voti'}` : 'Nessun voto'}</small></figcaption></figure>`).join('')}</div>${e.conteggio.nessuno ? `<p class="conta">Voti per non arrestare nessuno: ${e.conteggio.nessuno}</p>` : ''}`; }
+  if (v.fase === 'caso') { const f = v.finale; o = `<h2>${f.risolto ? 'Caso risolto' : 'Il Fantasma getta la maschera'}</h2><div class="soluzione"><div class="chi">${volto(f.colpevole, 210)}${FANTASMA_SVG(96)}</div><div><p class="grande">È opera di ${nome(f.colpevole)}.</p><p><b>Arma:</b> ${ARMI[f.arma]}${f.risolto?.arma ? ', come avevate detto.' : '.'}</p><p><b>Movente:</b> ${MOVENTI[f.movente]}.</p><div class="tt">${v.categorie.map(x => segno(x, v.tratti[f.colpevole][x], true)).join('')}</div></div></div><h3>Come comincia la caccia</h3><ul class="vantaggi">${f.vantaggi.map(t => `<li>${t}</li>`).join('')}</ul><button id="viaCaccia">Inizia la caccia</button><p class="conta">Potete premere anche dai telefoni. Pronti: ${pronti}</p>`; }
+  q.innerHTML = `<div class="${nuova ? 'entra' : ''} f-${v.fase}">${o}</div>`; if ($('viaCaccia')) $('viaCaccia').onclick = () => { if (!pausa && inIndagine() && S.fase === 'caso') { avanti(S); aggiorna(); } };
+}

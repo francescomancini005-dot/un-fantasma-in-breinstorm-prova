@@ -1,6 +1,5 @@
 // Pedine animate e replay finale. Solo per lo schermo del PC.
 const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches, attendi = ms => new Promise(r => setTimeout(r, ms));
-const nodo = (d, extra = '') => { const g = document.createElementNS('http://www.w3.org/2000/svg', 'g'); g.innerHTML = `<path d="${d}" fill="none" ${extra}/>`; return g.firstChild; };
 const ruota = (x, y, r) => `<g transform="translate(${x} ${y})"><g class="ruota"><circle r="${r}" fill="#e9d3a0" stroke="#1c120a" stroke-width="2.5"/><path d="M${-r} 0H${r}M0 ${-r}V${r}" stroke="#1c120a" stroke-width="1.6"/></g></g>`;
 // Disegnati rivolti a destra, con il centro della strada nell'origine.
 const VEICOLI = {
@@ -8,21 +7,6 @@ const VEICOLI = {
   vapore: `<g stroke="#1c120a" stroke-width="1.6" stroke-linejoin="round"><path d="M-46 -16h28v17h-28z" fill="#a82d38"/><path d="M-41 -12h7v7h-7zM-30 -12h7v7h-7z" fill="#f6e8bd"/><path d="M-18 -1h6" /><path d="M-12 -21h14v22h-14z" fill="#a82d38"/><path d="M-9 -17h8v7h-8z" fill="#f6e8bd"/><path d="M2 -12h24v13h-24z" fill="#33302c"/><path d="M15 -12v-10h-3v-4h11v4h-3v10z" fill="#33302c"/><path d="M26 1l9 5h-9z" fill="#d8a83c"/></g>${[-39, -25, -6, 8, 20].map(x => ruota(x, 4, 5)).join('')}`,
   mongolfiera: '<g stroke="#1c120a" stroke-width="1.6"><path d="M-8 6L-14 -22M8 6L14 -22" fill="none"/><path d="M-20 -40a20 20 0 0 1 40 0c0 10-10 14-12 20h-16c-2-6-12-10-12-20z" fill="#6b5aa8"/><path d="M-8 4h16v9h-16z" fill="#8a5a1c"/></g>'
 };
-// La strada tra due caselle, uguale alla linea disegnata sulla mappa. Restituisce il punto a una frazione t da 0 a 1.
-let mini = null;
-function rotta(da, a, mezzo) {
-  const A = CASELLE[da], B = CASELLE[a], retta = t => ({ x: A.x + (B.x - A.x) * t, y: A.y + (B.y - A.y) * t });
-  const lega = m => LINEE[m]?.find(([x, y]) => (x === da && y === a) || (x === a && y === da)), m = lega(mezzo) ? mezzo : mezzo === 'nero' ? Object.keys(LINEE).find(lega) : null;
-  if (!m) return { d: `M${A.x} ${A.y}L${B.x} ${B.y}`, punto: retta };
-  if (m === 'vapore') {
-    if (!mini) { const p = nodo(linea(GEO.mini)), L = p.getTotalLength(); mini = Array.from({ length: 601 }, (_, i) => p.getPointAtLength(L * i / 600)); }
-    const vicino = c => mini.reduce((m, p, i) => { const d = Math.hypot(p.x - c.x, p.y - c.y); return d < m[0] ? [d, i] : m; }, [1e9, 0])[1], i = vicino(A), j = vicino(B);
-    const tratto = i < j ? mini.slice(i, j + 1) : mini.slice(j, i + 1).reverse();
-    return { d: 'M' + tratto.map(p => p.x.toFixed(1) + ' ' + p.y.toFixed(1)).join('L'), punto: t => tratto[Math.round(t * (tratto.length - 1))] };
-  }
-  const [x, y] = lega(m), d = curvaLinea(m, x, y), p = nodo(d), L = p.getTotalLength();
-  return { d, punto: t => p.getPointAtLength(L * (x === da ? t : 1 - t)) };
-}
 // Fa scorrere t da 0 a 1; si basa sull'orologio, quindi finisce puntuale anche se la pagina rallenta.
 function scorri(ms, passo, valida = () => true) {
   return new Promise(fatto => { const t0 = performance.now(), f = () => { if (!valida()) return fatto(false); const t = Math.min(1, (performance.now() - t0) / ms), e = t < .5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2; passo(e); if (t < 1) requestAnimationFrame(f); else fatto(true); }; f(); });
@@ -34,16 +18,18 @@ function orma(p, q, n) {
   g.setAttribute('transform', `translate(${p.x} ${p.y}) rotate(${ang}) translate(0 ${n % 2 ? 5 : -5})`); g.innerHTML = '<g class="orma"><ellipse rx="5" ry="2.8"/><circle cx="-6" r="2.2"/></g>'; $('orme').append(g); setTimeout(() => g.remove(), 1700);
 }
 function sbuffo(p) { const g = document.createElementNS('http://www.w3.org/2000/svg', 'g'); g.setAttribute('transform', `translate(${p.x} ${p.y - 26})`); g.innerHTML = '<circle class="sbuffo" r="7"/>'; $('orme').append(g); setTimeout(() => g.remove(), 1300); }
-async function muoviPedina(id, da, a, mezzo, ms, muta) {
-  const g = pedina(id), segno = {}, r = rotta(da, a, mezzo); inMoto.set(id, segno); dove.set(id, a); if (!muta) Suoni.fai(mezzo === 'omnibus' || mezzo === 'vapore' ? mezzo : 'passo');
+async function muoviPedina(id, da, a, mezzo, ms, muta, finale) {
+  const g = pedina(id), segno = {}, r = rotta(da, a, mezzo); inMoto.set(id, segno); dove.set(id, finale ?? a); if (!muta) Suoni.fai(mezzo === 'omnibus' || mezzo === 'vapore' ? mezzo : 'passo');
   const v = g.querySelector('.veicolo'); v.innerHTML = VEICOLI[mezzo] || ''; g.parentNode.append(g); posa(g, 0, -56);
   let prec = r.punto(0), n = 0;
   await scorri(ms || durate[mezzo] || 900, t => {
     const p = r.punto(t); g.style.transform = `translate(${p.x}px,${p.y}px)`; const passo = Math.hypot(p.x - prec.x, p.y - prec.y);
     if (passo > 13 || (passo > 0 && t === 1)) { if (Math.abs(p.x - prec.x) > 1) v.setAttribute('transform', `scale(${p.x < prec.x ? -1 : 1} 1)`); if (mezzo === 'piedi') orma(p, { x: 2 * p.x - prec.x, y: 2 * p.y - prec.y }, n++); if (mezzo === 'vapore' && n++ % 2) sbuffo(p); prec = p; }
   }, () => inMoto.get(id) === segno && g.isConnected);
-  if (inMoto.get(id) !== segno) return; inMoto.delete(id); v.innerHTML = ''; g.style.transform = `translate(${CASELLE[a].x}px,${CASELLE[a].y}px)`; riordina();
+  if (inMoto.get(id) !== segno) return false; if (finale !== undefined && finale !== a) return true; inMoto.delete(id); v.innerHTML = ''; g.style.transform = `translate(${CASELLE[a].x}px,${CASELLE[a].y}px)`; riordina(); return true;
 }
+// Spostamento di più caselle, un mezzo dopo l'altro.
+async function viaggia(id, passi) { const fine = passi.at(-1).a; for (const [i, x] of passi.entries()) if (!await muoviPedina(id, x.da, x.a, x.mezzo, 800, i > 0 && x.mezzo === passi[i - 1].mezzo, fine)) return; }
 const posa = (g, x, y) => { g.querySelector('.gettone').style.transform = `translate(${x}px,${y}px)`; const p = g.querySelector('.punta'); p.style.transform = `rotate(${Math.atan2(y, x)}rad)`; };
 // Rimette i medaglioni accanto alle caselle, dove non coprono numeri e nomi.
 let ultime = [];
@@ -53,7 +39,8 @@ function sistemaPedine(pedine, ms, muta) {
   for (const p of pedine) {
     const prima = dove.get(p.id); if (prima === p.pos) continue;
     if (prima === undefined || calmo) { dove.set(p.id, p.pos); pedina(p.id).style.transform = `translate(${CASELLE[p.pos].x}px,${CASELLE[p.pos].y}px)`; continue; }
-    mosse.push(muoviPedina(p.id, prima, p.pos, p.ultima?.a === p.pos && p.ultima.da === prima ? p.ultima.mezzo : null, ms, muta));
+    if (p.tragitto?.length && p.tragitto[0].da === prima && p.tragitto.at(-1).a === p.pos) mosse.push(viaggia(p.id, p.tragitto));
+    else mosse.push(muoviPedina(p.id, prima, p.pos, p.ultima?.a === p.pos && p.ultima.da === prima ? p.ultima.mezzo : null, ms, muta));
   }
   riordina(); return Promise.all(mosse);
 }

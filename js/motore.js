@@ -24,12 +24,14 @@ function distanze(da, mezzi) {
 const TERRA = ['piedi', 'omnibus', 'vapore'];
 
 // giocatori: [{id, nome, abilita, colore}]; idFantasma facoltativo
-function nuovaPartita(giocatori, idFantasma, regole) {
+// arrestati: chi è stato accusato per errore nell'indagine; insegue con un gendarme.
+function nuovaPartita(giocatori, idFantasma, regole, arrestati = []) {
   const R = { ...REGOLE, ...regolePer(giocatori.length), ...regole };
   const f = idFantasma || giocatori[rnd(giocatori.length)].id;
-  const det = giocatori.filter(g => g.id !== f);
+  const cacciatori = giocatori.filter(g => g.id !== f), det = cacciatori.filter(g => !arrestati.includes(g.id));
   const pedine = det.map(g => ({ ...g, tipo: 'det', piedi: R.piedi, omnibus: R.omnibus, vapore: R.vapore, gettoni: det.length <= 3 ? 2 : 1, mosse: 1, fatto: false }));
-  for (let i = 1; pedine.length < R.minPedine; i++) pedine.push({ id: 'g' + i, nome: 'Gendarme ' + i, tipo: 'gendarme', guida: det[(i - 1) % det.length].id, colore: '#4a5568', mosse: 1, fatto: false });
+  cacciatori.filter(g => arrestati.includes(g.id)).forEach(g => pedine.push({ id: 'a-' + g.id, nome: 'Gendarme di ' + g.nome, sigla: g.nome[0], tipo: 'gendarme', lento: true, guida: g.id, colore: g.colore, mosse: 1, fatto: false }));
+  for (let i = 1; pedine.length < R.minPedine; i++) pedine.push({ id: 'g' + i, nome: 'Gendarme ' + i, tipo: 'gendarme', sigla: String(i), guida: cacciatori[(i - 1) % cacciatori.length].id, colore: '#4a5568', mosse: 1, fatto: false });
   const posti = mescola(D_.CASELLE.map(c => c.id)), prese = [];
   for (const p of pedine) { const s = posti.find(x => prese.every(y => distanze(x, ['piedi'])[y] >= 2)) ?? posti.find(x => !prese.includes(x)); p.pos = s; prese.push(s); }
   const lontane = posti.filter(x => pedine.every(p => distanze(p.pos, TERRA)[x] >= 3));
@@ -40,7 +42,7 @@ function nuovaPartita(giocatori, idFantasma, regole) {
   const s = { R, fase: 'fantasma', turno: 1, fantasmaId: f, fantasmaNome: giocatori.find(g => g.id === f).nome, pedine,
     f: { pos, storia: [pos], neri: R.neri, doppie: R.doppie, scene, fatte: [], mongolfiera: true, rimaste: 1, scelta: null, carte: null, inTurno: false, daScoprire: null },
     luoghi: [], visto, tracce: [], registro: [], blocchi: [], divieto: null, abilitaUsata: false, vista: null, eventi: [], esito: null };
-  ev(s, 'segnalazione', `Un testimone giura: il Fantasma si nasconde nel quartiere ${visto.map(x => D_.QUARTIERI[x]).join(' o nel ')}.`);
+  ev(s, 'segnalazione', visto.length > 3 ? 'Nessun testimone: il Fantasma può essere ovunque.' : `Un testimone giura: il Fantasma si nasconde nel quartiere ${visto.map(x => D_.QUARTIERI[x]).join(' o nel ')}.`);
   traccia(s); return s;
 }
 // Fotografia della partita dopo ogni mossa del Fantasma e a fine turno, per il replay.
@@ -61,7 +63,7 @@ function mosseFantasma(s) {
 function mossePedina(s, p) {
   if (s.fase !== 'investigatori' || p.fatto) return [];
   const no = new Set(occupate(s));
-  return D_.VICINI[p.pos].filter(v => v.mezzo !== 'cunicolo' && !no.has(v.a) && (p.tipo === 'gendarme' || p[v.mezzo] > 0));
+  return D_.VICINI[p.pos].filter(v => v.mezzo !== 'cunicolo' && !no.has(v.a) && (p.tipo === 'gendarme' ? !(p.lento && v.mezzo === 'vapore') : p[v.mezzo] > 0));
 }
 function fine(s, chi, testo) { traccia(s); s.fase = 'fine'; s.esito = { chi, testo }; ev(s, 'fine', testo); }
 
