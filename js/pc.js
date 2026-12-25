@@ -1,4 +1,4 @@
-const $ = i => document.getElementById(i), CHIAVE = 'breinstorm-caccia';
+const $ = i => document.getElementById(i), CHIAVE = 'breinstorm-caccia-2';
 const pers = id => PERSONAGGI.find(p => p.id === id);
 const nuovoCodice = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[b % 24]).join('');
 let salvata = null; try { salvata = JSON.parse(localStorage.getItem(CHIAVE)); } catch {}
@@ -14,8 +14,8 @@ function apri() {
   peer.on('open', () => { tentativi = 0; mostraQR(); });
   peer.on('connection', c => {
     c.on('data', d => { try { ricevi(c, d); } catch (e) { console.error(e); } });
-    const via = () => { if (linee.has(c)) { linee.delete(c); aggiorna(); } }; c.on('close', via); c.on('error', via);
-    c.on('iceStateChanged', st => { if (/failed|closed|disconnected/.test(st)) via(); });
+    c.on('close', () => stacca(c)); c.on('error', () => stacca(c));
+    c.on('iceStateChanged', st => { if (/failed|closed/.test(st)) stacca(c); });
   });
   peer.on('disconnected', () => { if (!peer.destroyed) setTimeout(() => { try { peer.reconnect(); } catch {} }, 2000); });
   peer.on('error', e => {
@@ -28,8 +28,12 @@ const indirizzo = () => { const u = new URL('telefono.html', location.href); u.s
 const qrSVG = () => { const q = qrcode(0, 'M'); q.addData(indirizzo()); q.make(); return q.createSvgTag({ cellSize: 6, margin: 0, scalable: true }); };
 function mostraQR() { $('qr').innerHTML = qrSVG(); $('codice').textContent = 'Stanza ' + codice; $('codice').dataset.url = indirizzo(); }
 const manda = (c, m) => { try { if (c.open) c.send(m); } catch {} };
+function stacca(c) { if (linee.has(c)) { linee.delete(c); aggiorna(); } }
+// I telefoni si fanno vivi ogni 3 secondi: un calo breve della rete non li fa uscire, un silenzio lungo sì.
+setInterval(() => { for (const c of linee.keys()) if (Date.now() - c.vivo > 25000) stacca(c); }, 2000);
 function ricevi(c, d) {
-  if (!d || typeof d !== 'object') return;
+  if (!d || typeof d !== 'object') return; c.vivo = Date.now();
+  if (d.t === 'vivo') { if (linee.has(c) || c.scartata) return; d = { t: 'ciao', token: d.token }; }
   if (d.t === 'ciao' || d.t === 'prendi') {
     const token = String(d.token || '').slice(0, 40); if (!token) return; c.token = token;
     let id = Object.keys(posti).find(k => posti[k] === token);
@@ -40,29 +44,31 @@ function ricevi(c, d) {
       if (S && S.fase !== 'fine' && id && id !== d.id) return manda(c, { t: 'errore', m: 'Non puoi cambiare personaggio durante la partita.' });
       if (id) delete posti[id]; posti[d.id] = token; id = d.id;
     }
-    for (const [k, v] of linee) if (k !== c && v === id && id) { linee.delete(k); manda(k, { t: 'errore', m: 'Hai aperto il gioco su un\'altra pagina.' }); }
-    linee.set(c, id || null); salva(); return aggiorna();
+    for (const [k, v] of linee) if (k !== c && v === id && id) { linee.delete(k); k.scartata = true; manda(k, { t: 'errore', m: 'Hai aperto il gioco su un\'altra pagina.' }); }
+    c.scartata = false; linee.set(c, id || null); salva(); return aggiorna();
   }
   const id = linee.get(c); if (!id) return;
   if (d.t === 'lascia' && !S) { delete posti[id]; linee.set(c, null); return aggiorna(); }
+  if (d.t === 'inizia' && !S) return pronti().length < 2 ? manda(c, { t: 'errore', m: 'Serve almeno un altro giocatore con il personaggio scelto.' }) : inizia();
   if (d.t === 'pausa' && S && S.fase !== 'fine') return mettiPausa(!!d.v, pers(id).nome);
   if (d.t === 'azione' && S) {
     if (pausa) return manda(c, { t: 'errore', m: 'La partita è in pausa.' });
     const prima = S.registro.length, e = azione(S, id, d.a || {});
     if (e) return manda(c, { t: 'errore', m: e });
-    if (d.a.t === 'muovi' || S.registro.length > prima) Suoni.fai('passo'); aggiorna();
+    if (S.registro.length > prima) { const m = S.registro.at(-1).mezzo; Suoni.fai(m === 'omnibus' || m === 'vapore' ? m : 'passo'); } aggiorna();
   }
 }
 // ---- partita
+const pronti = () => Object.keys(posti).filter(id => collegati().has(id));
 function inizia() {
-  const chi = Object.keys(posti).filter(id => collegati().has(id)).map(id => { const p = pers(id); return { id, nome: p.nome, abilita: p.abilita, colore: p.colore }; });
-  if (chi.length < 2) return; S = nuovaPartita(chi); chiaveFase = ''; ultimoEv = 0; pausa = false; chiusura = null; Suoni.avvia(); primaVolta = true; aggiorna();
+  const chi = pronti().map(id => { const p = pers(id); return { id, nome: p.nome, abilita: p.abilita, colore: p.colore }; });
+  if (chi.length < 2) return; S = nuovaPartita(chi); chiaveFase = ''; ultimoEv = 0; pausa = false; chiusura = null; rivelato = false; fermaReplay(); Suoni.avvia(); primaVolta = true; aggiorna();
 }
 function aggiorna() {
   if (S) {
     const k = [S.fase, S.turno, S.f.rimaste, S.registro.length].join(); if (k !== chiaveFase) { if (!(S.fase === 'fantasma' && chiaveFase.startsWith('fantasma,' + S.turno) && S.f.rimaste === +chiaveFase.split(',')[2])) resto = S.R.secondi; chiaveFase = k; }
   }
-  for (const [c, id] of linee) manda(c, S ? { t: 'gioco', tu: id, v: id ? veduta(S, id) : null, pausa, resto } : { t: 'sala', tu: id, presi: Object.keys(posti).filter(k => collegati().has(k)) });
+  for (const [c, id] of linee) manda(c, S ? { t: 'gioco', tu: id, v: id ? veduta(S, id) : null, pausa, resto } : { t: 'sala', tu: id, presi: pronti() });
   salva(); disegna();
 }
 setInterval(() => {
@@ -93,27 +99,31 @@ function disegna() {
   const c = collegati(); $('ingresso').hidden = !!S; $('partita').hidden = !S; pannelloPausa();
   if (!S) {
     $('posti').innerHTML = PERSONAGGI.map(p => `<div class="posto ${posti[p.id] && c.has(p.id) ? 'si' : ''}">${ritratto(p, 118)}<div><b>${p.nome}</b><small>${posti[p.id] && c.has(p.id) ? 'Presente' : p.ruolo}</small><em>${p.motto}</em></div></div>`).join('');
-    const n = [...c].filter(Boolean).length; $('inizia').disabled = n < 2; $('attesa').textContent = n < 2 ? 'Servono almeno due telefoni collegati.' : `${n} pronti. Il Fantasma sarà estratto a sorte.`; $('riprendi').hidden = !salvata?.S; return;
+    const n = pronti().length, tel = linee.size, senza = tel - n; $('inizia').disabled = n < 2;
+    $('attesa').textContent = (n >= 2 ? `${n} pronti. Il Fantasma sarà estratto a sorte.` : tel < 2 ? `Telefoni collegati: ${tel}. Ne servono almeno due.` : `Telefoni collegati: ${tel}. Per iniziare, almeno due devono toccare il proprio personaggio.`) + (senza > 0 && tel > 1 ? ` ${senza === 1 ? 'Un telefono deve' : senza + ' telefoni devono'} ancora scegliere il personaggio.` : ''); $('riprendi').hidden = !salvata?.S; return;
   }
   const v = veduta(S, null), m = $('mappa');
-  if (primaVolta || !m.firstChild) { m.innerHTML = sfondoMappa() + cornice + caselleMappa() + '<g id="segni"></g><g id="pedine"></g>'; $('pedine').innerHTML = v.pedine.map(pedinaSVG).join(''); $('fgra').innerHTML = FANTASMA_SVG(64); primaVolta = false; }
-  for (const p of v.pedine) { const g = m.querySelector(`[data-p="${p.id}"]`), q = CASELLE[p.pos]; g.style.transform = `translate(${q.x}px,${q.y}px)`; }
+  if (primaVolta || !m.firstChild) { m.innerHTML = sfondoMappa() + cornice + '<g id="scia"></g>' + caselleMappa() + '<g id="zone"></g><g id="segni"></g><g id="replay"></g><g id="orme"></g><g id="pedine"></g>'; $('pedine').innerHTML = v.pedine.map(pedinaSVG).join(''); azzeraPedine(); $('fgra').innerHTML = FANTASMA_SVG(64); primaVolta = false; }
+  const moviola = !$('moviola').hidden; if (!moviola) sistemaPedine(v.pedine);
+  $('zone').innerHTML = v.fase !== 'fine' && v.registro.every(r => r.vista == null) && v.registro.length < v.apparizioni[0] ? quartieriSVG(v.visto) : '';
   const ulti = v.registro.map((r, i) => r.vista != null ? [r.vista, i + 1] : 0).filter(Boolean).pop();
-  $('segni').innerHTML = v.blocchi.map(b => `<path d="M-20-20L20 20M20-20L-20 20" transform="translate(${CASELLE[b].x} ${CASELLE[b].y})" stroke="#a02a2f" stroke-width="7" stroke-linecap="round"/>`).join('')
+  if (!moviola) $('segni').innerHTML = v.blocchi.map(b => `<path d="M-20-20L20 20M20-20L-20 20" transform="translate(${CASELLE[b].x} ${CASELLE[b].y})" stroke="#a02a2f" stroke-width="7" stroke-linecap="round"/>`).join('')
+    + v.luoghi.map(sigillo).join('')
     + (v.vista != null ? `<circle class="apparso" cx="${CASELLE[v.vista].x}" cy="${CASELLE[v.vista].y}" r="34" fill="none" stroke="#a02a2f" stroke-width="7"/>` : '')
     + (ulti ? mascheraSVG(ulti[0], `<circle cx="22" cy="-18" r="11" fill="#7a1f24" stroke="#f3e7c6" stroke-width="2"/><text class="num" x="22" y="-13" style="fill:#fff">${ulti[1]}</text>`) : '')
     + (v.carte || []).map(x => `<circle cx="${CASELLE[x].x}" cy="${CASELLE[x].y}" r="30" fill="none" stroke="#6b5aa8" stroke-width="7"/>`).join('')
-    + (v.fase === 'fine' ? `<polyline points="${v.f.storia.map(i => CASELLE[i].x + ',' + CASELLE[i].y).join(' ')}" fill="none" stroke="#7a1f24" stroke-width="7" stroke-linejoin="round" stroke-dasharray="14 8"/>` : '');
+    + (v.fase === 'fine' && rivelato ? v.f.fatte.map(sigillo).join('') : '');
+  if (!moviola) $('scia').innerHTML = v.fase === 'fine' && rivelato ? v.f.storia.slice(1).map((x, i) => `<path d="${rotta(v.f.storia[i], x, v.registro[i].mezzo).d}" fill="none" stroke="#7a1f24" stroke-width="8" stroke-dasharray="14 8"/>`).join('') : '';
   $('turno').textContent = `Turno ${v.turno} di ${v.turni}`;
   const manca = v.pedine.filter(p => !p.fatto).length;
   $('fase').textContent = pausa ? (c.has(S.fantasmaId) ? 'Partita in pausa' : 'In pausa: il Fantasma è scollegato') : v.fase === 'fantasma' ? 'Il Fantasma si muove nell\'ombra' : v.fase === 'fine' ? 'Partita finita' : `Tocca agli investigatori: ne ${manca === 1 ? 'manca 1' : 'mancano ' + manca}`;
-  tempo(); $('fnome').textContent = `Interpretato da ${v.fantasmaNome}`; $('fris').textContent = `${v.neri} biglietti neri, ${v.doppie} doppie mosse` + (v.divieto ? `. Vietato: ${MEZZI[v.divieto]}` : '');
+  tempo(); $('fnome').textContent = `Interpretato da ${v.fantasmaNome}`; $('fris').textContent = `${v.neri} ${v.neri === 1 ? 'biglietto nero' : 'biglietti neri'}, ${v.doppie} ${v.doppie === 1 ? 'doppia mossa' : 'doppie mosse'}` + (v.divieto ? `. Vietato: ${MEZZI[v.divieto]}` : '');
   $('crimini').innerHTML = Array.from({ length: v.scene }, (_, i) => `<i class="${i < v.crimini ? 'si' : ''}"></i>`).join('');
   const posti_ = Math.max(16, v.registro.length);
   $('diario').innerHTML = Array.from({ length: posti_ }, (_, i) => { const r = v.registro[i]; return `<li class="${v.apparizioni.includes(i + 1) ? 'occhio ' : ''}${r ? r.mezzo : ''}">${r ? icona(r.mezzo) + (r.vista != null ? `<b>${r.vista + 1}</b>` : '') : i + 1}</li>`; }).join('');
   $('squadra').innerHTML = v.pedine.map(p => { const q = pers(p.id); return `<div class="inv ${p.fatto && v.fase === 'investigatori' ? 'fatto' : ''} ${q && !c.has(p.id) ? 'via' : ''}">${q ? ritratto(q, 46) : '<span></span>'}<div><b>${p.nome}</b><small>${CASELLE[p.pos].id + 1}, ${CASELLE[p.pos].nome}</small></div>${q ? `<div class="big"><span class="p" title="A piedi">${p.piedi}</span><span class="o" title="Omnibus">${p.omnibus}</span><span class="v" title="Minimetrò">${p.vapore}</span></div>` : ''}</div>`; }).join('');
   $('cronaca').innerHTML = v.eventi.slice(-3).reverse().map(e => `<li>${e.testo}</li>`).join('') || '<li>Tutto tranquillo, per ora.</li>';
-  for (const e of v.eventi) if (e.n > ultimoEv) { ultimoEv = e.n; if (e.tipo === 'crimine') prima(e); else if (e.tipo === 'apparizione') { Suoni.fai('campana'); scena('Il Fantasma si mostra', CASELLE[e.casella].nome, 3200); } else if (e.tipo === 'fine') { const preso = v.esito.chi === 'investigatori'; scena(preso ? 'Preso!' : 'Svanito nella nebbia', v.esito.testo, 3600, preso); setTimeout(() => S?.fase === 'fine' && finale(v), 3400); } else if (e.tipo === 'mongolfiera' || e.tipo === 'doppia') Suoni.fai('beffa'); }
+  for (const e of v.eventi) if (e.n > ultimoEv) { ultimoEv = e.n; if (e.tipo === 'crimine') prima(e); else if (e.tipo === 'apparizione') { Suoni.fai('campana'); scena('Il Fantasma si mostra', CASELLE[e.casella].nome, 3200); } else if (e.tipo === 'fine') { const preso = v.esito.chi === 'investigatori', mia = S; setTimeout(() => { if (S !== mia) return; $('giornale').hidden = true; scena(preso ? 'Preso!' : 'Svanito nella nebbia', v.esito.testo, 3600, preso); setTimeout(() => { if (S === mia) rivedi(v, () => finale(v)); }, 3400); }, inMoto.size ? 1700 : 0); } else if (e.tipo === 'mongolfiera' || e.tipo === 'doppia') Suoni.fai('beffa'); }
 }
 let chiudiS;
 // Scena a tutto schermo per i soli momenti chiave; sbarre = cattura.
@@ -125,13 +135,13 @@ function scena(titolo, testo, durata, sbarre) {
 let chiudiG;
 function giornale(html, durata) { clearTimeout(chiudiG); $('giornale').firstElementChild.innerHTML = html; $('giornale').hidden = false; if (durata) chiudiG = setTimeout(() => { $('giornale').hidden = true; }, durata); }
 const usate = [];
-function prima(e) { let l = NOTIZIE.map((_, i) => i).filter(i => !usate.includes(i)); if (!l.length) { usate.length = 0; l = [0]; } const i = l[rnd(l.length)]; usate.push(i); Suoni.fai('crimine'); giornale(`<p class="testata">La Gazzetta di Madonna Alta</p><h2>${NOTIZIE[i][0]}</h2><p>${NOTIZIE[i][1]}</p><p><b>Crimine ${e.numero} di ${S.R.scene}</b></p>`, 8000); }
+function prima(e) { let l = NOTIZIE.map((_, i) => i).filter(i => !usate.includes(i)); if (!l.length) { usate.length = 0; l = [0]; } const i = l[rnd(l.length)]; usate.push(i); Suoni.fai('crimine'); giornale(`<p class="testata">La Gazzetta di Perugia</p><h2>${NOTIZIE[i][0]}</h2><p>${NOTIZIE[i][1]}</p><p><b>Crimine ${e.numero} di ${S.R.crimini}.</b> ${e.numero < S.R.crimini ? 'Il luogo si scoprirà dopo la prossima mossa del Fantasma.' : ''}</p>`, 8000); }
 function finale(v) {
   const vinto = v.esito.chi === 'investigatori'; Suoni.fai(vinto ? 'vittoria' : 'beffa');
-  giornale(`<p class="testata">La Gazzetta di Madonna Alta</p><h2>${vinto ? 'Fantasma in manette!' : 'Il Fantasma la fa franca!'}</h2>${vinto ? FANTASMA_SVG(120) : ritratto(pers(v.fantasmaId), 120)}<p>${v.esito.testo}</p><p>Sotto il cappello c'era ${v.fantasmaNome}.</p><button id="g1">Nuova partita</button><button id="g2" class="sec">Guarda il percorso</button>`);
-  $('g1').onclick = torna; $('g2').onclick = () => { $('giornale').hidden = true; $('esci').textContent = 'Nuova partita'; };
+  giornale(`<p class="testata">La Gazzetta di Perugia</p><h2>${vinto ? 'Fantasma in manette!' : 'Il Fantasma la fa franca!'}</h2>${vinto ? FANTASMA_SVG(120) : ritratto(pers(v.fantasmaId), 120)}<p>${v.esito.testo}</p><p>Sotto il cappello c'era ${v.fantasmaNome}.</p><button id="g1">Nuova partita</button><button id="g2" class="sec">Rivedi il percorso</button>`);
+  $('g1').onclick = torna; $('g2').onclick = () => rivedi(v, () => finale(v)); $('esci').textContent = 'Nuova partita';
 }
-function torna() { S = null; salvata = null; pausa = false; chiusura = null; chiPausa = ''; Suoni.ferma(false); $('esci').textContent = 'Termina'; $('giornale').hidden = $('scena').hidden  = true; primaVolta = true; aggiorna(); }
+function torna() { fermaReplay(); S = null; salvata = null; pausa = false; chiusura = null; chiPausa = ''; Suoni.ferma(false); $('esci').textContent = 'Termina'; $('giornale').hidden = $('scena').hidden  = true; primaVolta = true; aggiorna(); }
 $('inizia').onclick = inizia;
 $('riprendi').onclick = () => { S = salvata.S; resto = salvata.resto; ultimoEv = S.eventi.at(-1)?.n || 0; chiaveFase = [S.fase, S.turno, S.f.rimaste, S.registro.length].join(); salvata = null; primaVolta = true; Suoni.avvia(); mettiPausa(true); };
 $('pausa').onclick = () => mettiPausa(!pausa);

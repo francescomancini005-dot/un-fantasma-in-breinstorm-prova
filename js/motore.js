@@ -1,6 +1,8 @@
 // Regole di "Caccia". Nessuna dipendenza dal browser: gira sul PC che ospita la partita.
 const D_ = typeof module !== 'undefined' ? require('./dati.js') : { CASELLE, LINEE, MEZZI, TIPI, NASCONDIGLI, SCENE, UFFICIO, quartiere, QUARTIERI, VICINI };
-const REGOLE = { turni: 12, apparizioni: [3, 6, 9, 12, 15], piedi: 9, omnibus: 6, vapore: 3, neri: 3, doppie: 2, scene: 3, minPedine: 5, secondi: 60 };
+const REGOLE = { turni: 12, apparizioni: [3, 6, 9, 12, 15], piedi: 9, omnibus: 6, vapore: 3, neri: 3, doppie: 2, scene: 3, crimini: 2, quartieriIniziali: 2, minPedine: 5, secondi: 60 };
+// Equilibrio in base a quanti giocano, tarato con partite simulate: in pochi il Fantasma ha una doppia mossa in meno, in otto si mostra più di rado.
+const regolePer = n => n <= 6 ? { doppie: 1 } : n >= 8 ? { apparizioni: [4, 8, 12, 16] } : {};
 const ABILITA = {
   quartiere: { nome: 'Analisi dei dati', testo: 'Scopri in quale dei quattro quartieri si trova il Fantasma.' },
   tipo: { nome: 'Intervista', testo: 'Scopri se il Fantasma è in un parco, in un luogo noto o in strada.' },
@@ -23,7 +25,7 @@ const TERRA = ['piedi', 'omnibus', 'vapore'];
 
 // giocatori: [{id, nome, abilita, colore}]; idFantasma facoltativo
 function nuovaPartita(giocatori, idFantasma, regole) {
-  const R = { ...REGOLE, ...regole };
+  const R = { ...REGOLE, ...regolePer(giocatori.length), ...regole };
   const f = idFantasma || giocatori[rnd(giocatori.length)].id;
   const det = giocatori.filter(g => g.id !== f);
   const pedine = det.map(g => ({ ...g, tipo: 'det', piedi: R.piedi, omnibus: R.omnibus, vapore: R.vapore, gettoni: det.length <= 3 ? 2 : 1, mosse: 1, fatto: false }));
@@ -34,10 +36,15 @@ function nuovaPartita(giocatori, idFantasma, regole) {
   const pos = (lontane.length ? lontane : posti.filter(x => !prese.includes(x)))[0];
   const dp = distanze(pos, TERRA);
   const scene = mescola(D_.SCENE.filter(s => dp[s] >= 2)).slice(0, R.scene);
-  return { R, fase: 'fantasma', turno: 1, fantasmaId: f, fantasmaNome: giocatori.find(g => g.id === f).nome, pedine,
-    f: { pos, storia: [pos], neri: R.neri, doppie: R.doppie, scene, fatte: [], mongolfiera: true, rimaste: 1, scelta: null, carte: null, inTurno: false },
-    registro: [], blocchi: [], divieto: null, abilitaUsata: false, vista: null, eventi: [], esito: null };
+  const q = D_.quartiere(pos), visto = [q, ...mescola([0, 1, 2, 3].filter(x => x !== q))].slice(0, R.quartieriIniziali).sort();
+  const s = { R, fase: 'fantasma', turno: 1, fantasmaId: f, fantasmaNome: giocatori.find(g => g.id === f).nome, pedine,
+    f: { pos, storia: [pos], neri: R.neri, doppie: R.doppie, scene, fatte: [], mongolfiera: true, rimaste: 1, scelta: null, carte: null, inTurno: false, daScoprire: null },
+    luoghi: [], visto, tracce: [], registro: [], blocchi: [], divieto: null, abilitaUsata: false, vista: null, eventi: [], esito: null };
+  ev(s, 'segnalazione', `Un testimone giura: il Fantasma si nasconde nel quartiere ${visto.map(x => D_.QUARTIERI[x]).join(' o nel ')}.`);
+  traccia(s); return s;
 }
+// Fotografia della partita dopo ogni mossa del Fantasma e a fine turno, per il replay.
+const traccia = s => s.tracce.push({ turno: s.turno, f: s.f.pos, mezzo: s.registro.at(-1)?.mezzo || null, n: s.registro.length, crimini: s.f.fatte.slice(), p: s.pedine.map(p => p.pos) });
 const ev = (s, tipo, testo, extra) => s.eventi.push({ n: (s.eventi.at(-1)?.n || 0) + 1, tipo, testo, ...extra });
 // L'ufficio è la base: ogni investigatore, una volta per partita, vi recupera un biglietto a scelta.
 function passaInUfficio(s, p) {
@@ -56,7 +63,7 @@ function mossePedina(s, p) {
   const no = new Set(occupate(s));
   return D_.VICINI[p.pos].filter(v => v.mezzo !== 'cunicolo' && !no.has(v.a) && (p.tipo === 'gendarme' || p[v.mezzo] > 0));
 }
-function fine(s, chi, testo) { s.fase = 'fine'; s.esito = { chi, testo }; ev(s, 'fine', testo); }
+function fine(s, chi, testo) { traccia(s); s.fase = 'fine'; s.esito = { chi, testo }; ev(s, 'fine', testo); }
 
 function avviaFantasma(s) {
   s.fase = 'fantasma'; s.f.rimaste = 1; s.f.inTurno = false; s.vista = null;
@@ -70,7 +77,9 @@ function avviaInvestigatori(s) {
 }
 // chiude una mossa del Fantasma; immersione = salta l'apparizione
 function chiudiMossa(s, immersione) {
-  const n = s.registro.length; s.f.scelta = null; s.vista = null;
+  const n = s.registro.length, sc = s.f.daScoprire; s.f.scelta = null; s.vista = null; traccia(s);
+  // Il luogo di un crimine si scopre solo dopo la mossa successiva del Fantasma.
+  if (sc && sc.mossa < n) { s.luoghi.push(sc.casella); s.f.daScoprire = null; ev(s, 'scoperta', `Scoperto il luogo del crimine: ${D_.CASELLE[sc.casella].nome}.`, { casella: sc.casella, mossa: sc.mossa }); }
   if (s.R.apparizioni.includes(n)) {
     if (immersione) ev(s, 'immersione', 'Il Fantasma doveva mostrarsi, ma è sparito in un nascondiglio segreto.');
     else { s.vista = s.f.pos; s.registro[n - 1].vista = s.f.pos; ev(s, 'apparizione', `Il Fantasma è apparso: ${D_.CASELLE[s.f.pos].nome}.`, { casella: s.f.pos }); }
@@ -112,8 +121,8 @@ function azione(s, chi, a) {
     if (a.t === 'scelta') {
       if (!f.scelta?.includes(a.v) && !(a.v === 'niente' && f.scelta)) return 'Scelta non disponibile.';
       if (a.v === 'crimine') {
-        f.fatte.push(f.pos); ev(s, 'crimine', 'Il Fantasma ha colpito!', { numero: f.fatte.length });
-        if (f.fatte.length >= s.R.scene) { fine(s, 'fantasma', 'Il Fantasma ha compiuto tutti i suoi crimini.'); return null; }
+        f.fatte.push(f.pos); f.daScoprire = { casella: f.pos, mossa: s.registro.length }; ev(s, 'crimine', 'Il Fantasma ha colpito in un luogo noto o in un parco!', { numero: f.fatte.length, mossa: s.registro.length });
+        if (f.fatte.length >= s.R.crimini) { fine(s, 'fantasma', 'Il Fantasma ha compiuto i suoi crimini ed è svanito.'); return null; }
         f.scelta = f.scelta.filter(x => x !== 'crimine'); if (!f.scelta.length) chiudiMossa(s); return null;
       }
       if (a.v === 'nero') f.neri++;
@@ -133,7 +142,7 @@ function azione(s, chi, a) {
     if (!p || (p.id !== chi && p.guida !== chi)) return 'Questa pedina non è tua.';
     if (!mossePedina(s, p).some(m => m.a === a.a && m.mezzo === a.mezzo)) return 'Questa mossa non è possibile.';
     if (p.tipo === 'det') p[a.mezzo]--;
-    p.pos = a.a; passaInUfficio(s, p); if (--p.mosse <= 0) p.fatto = true;
+    p.ultima = { da: p.pos, a: a.a, mezzo: a.mezzo }; p.pos = a.a; passaInUfficio(s, p); if (--p.mosse <= 0) p.fatto = true;
     if (p.pos === s.f.pos) { fine(s, 'investigatori', `${p.nome} ha catturato il Fantasma: ${D_.CASELLE[p.pos].nome}.`); return null; }
     if (!p.fatto && !mossePedina(s, p).length) p.fatto = true;
     controllaTurno(s); return null;
@@ -151,7 +160,7 @@ function azione(s, chi, a) {
       case 'blocco': if (s.blocchi.includes(p.pos)) return 'Questa casella è già chiusa.'; s.blocchi.push(p.pos); t = `lavori in corso, casella chiusa al Fantasma: ${D_.CASELLE[p.pos].nome}.`; break;
       case 'scatto': if (p.fatto) return 'Usala prima di muoverti.'; p.mosse++; t = 'si muove due volte in questo turno.'; break;
       case 'fiuto': t = distanze(p.pos)[s.f.pos] <= 2 ? 'il Fantasma è vicinissimo, a due passi o meno!' : 'nessuna traccia del Fantasma nei dintorni.'; break;
-      case 'salto': { if (p.fatto) return 'Usala prima di muoverti.'; const st = [0, 1, 2, 3, 4, 24]; if (!st.includes(a.v) || occupate(s).includes(a.v)) return 'Scegli una stazione libera.'; p.pos = a.v; p.fatto = true; t = `arriva di corsa qui: ${D_.CASELLE[a.v].nome}.`; break; }
+      case 'salto': { if (p.fatto) return 'Usala prima di muoverti.'; const st = [0, 1, 2, 3, 4, 24]; if (!st.includes(a.v) || occupate(s).includes(a.v)) return 'Scegli una stazione libera.'; p.ultima = { da: p.pos, a: a.v, mezzo: null }; p.pos = a.v; p.fatto = true; passaInUfficio(s, p); t = `arriva di corsa qui: ${D_.CASELLE[a.v].nome}.`; break; }
     }
     p.gettoni--; s.abilitaUsata = true; ev(s, 'abilita', `${p.nome}: ${t}`, { chi, ...x });
     if (p.pos === s.f.pos) { fine(s, 'investigatori', `${p.nome} ha catturato il Fantasma: ${C.nome}.`); return null; }
@@ -165,7 +174,7 @@ function controllaTurno(s) {
 }
 function chiudiTurno(s) {
   if (s.turno >= s.R.turni) return fine(s, 'fantasma', `Il Fantasma è sfuggito alla cattura per ${s.R.turni} turni.`);
-  s.turno++; s.divieto = s.prossimoDivieto || null; s.prossimoDivieto = null; avviaFantasma(s);
+  traccia(s); s.turno++; s.divieto = s.prossimoDivieto || null; s.prossimoDivieto = null; avviaFantasma(s);
 }
 function tempoScaduto(s) {
   if (s.fase === 'investigatori') { ev(s, 'tempo', 'Tempo scaduto: chi non si è mosso resta fermo.'); return chiudiTurno(s); }
@@ -182,10 +191,10 @@ function tempoScaduto(s) {
 function veduta(s, chi) {
   const io = chi && chi === s.fantasmaId, v = { fase: s.fase, turno: s.turno, turni: s.R.turni, apparizioni: s.R.apparizioni, fantasmaId: s.fantasmaId, fantasmaNome: s.fantasmaNome,
     pedine: s.pedine, registro: s.registro, blocchi: s.blocchi, divieto: s.divieto, abilitaUsata: s.abilitaUsata, vista: s.vista, eventi: s.eventi.slice(-12), esito: s.esito,
-    crimini: s.f.fatte.length, scene: s.R.scene, neri: s.f.neri, doppie: s.f.doppie, mongolfiera: s.f.mongolfiera, carte: s.f.carte };
+    crimini: s.f.fatte.length, scene: s.R.crimini, luoghi: s.luoghi, visto: s.visto, neri: s.f.neri, doppie: s.f.doppie, mongolfiera: s.f.mongolfiera, carte: s.f.carte };
   if (io || s.fase === 'fine') v.f = s.f;
   if (io) v.mosse = mosseFantasma(s);
   else if (chi) v.mosse = Object.fromEntries(s.pedine.filter(p => p.id === chi || p.guida === chi).map(p => [p.id, mossePedina(s, p)]));
   return v;
 }
-if (typeof module !== 'undefined') module.exports = { REGOLE, ABILITA, nuovaPartita, azione, tempoScaduto, veduta, mosseFantasma, mossePedina, distanze };
+if (typeof module !== 'undefined') module.exports = { REGOLE, regolePer, ABILITA, nuovaPartita, azione, tempoScaduto, veduta, mosseFantasma, mossePedina, distanze };

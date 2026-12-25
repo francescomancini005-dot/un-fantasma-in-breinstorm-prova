@@ -11,8 +11,11 @@ function usura(dettagli) {
   if (dettagli) o += [[250, 760, 62], [1010, 590, 70], [1330, 190, 54], [690, 160, 40]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#7a4a14" opacity=".1"/><circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="#5a3208" stroke-width="5" opacity=".28"/><circle cx="${x + 3}" cy="${y - 2}" r="${r - 6}" fill="none" stroke="#5a3208" stroke-width="1.5" opacity=".22"/>`).join('');
   return o + `<defs><radialGradient id="brunitura" gradientUnits="userSpaceOnUse" cx="800" cy="466" r="1150"><stop offset=".55" stop-color="#3a2008" stop-opacity="0"/><stop offset="1" stop-color="#3a2008" stop-opacity=".62"/></radialGradient></defs><rect x="-600" y="-600" width="2800" height="2140" fill="#8a5a1c" opacity=".1"/><rect x="-600" y="-600" width="2800" height="2140" fill="url(#brunitura)"/>`;
 }
+// Linee uguali per la mappa e per le mosse animate.
+const coppiePiedi = new Set(LINEE.piedi.map(p => p.slice().sort().join()));
+const curvaLinea = (m, a, b) => curva(CASELLE[a], CASELLE[b], m === 'piedi' ? 5 : m === 'cunicolo' ? 40 : coppiePiedi.has([a, b].sort().join()) ? 26 : 16);
 function sfondoMappa(dettagli = true) {
-  const G = GEO, dd = (s, st) => `<path d="${linea(s)}" ${st}/>`, C = CASELLE;
+  const G = GEO, dd = (s, st) => `<path d="${linea(s)}" ${st}/>`;
   let o = `<rect x="-600" y="-600" width="2800" height="2140" fill="#e4d2a4"/>`;
   if (dettagli) for (let i = 0; i < 90; i++) { const x = (i * 379) % 1600, y = (i * 211) % 940; o += `<ellipse cx="${x}" cy="${y}" rx="${18 + i * 7 % 60}" ry="${10 + i * 5 % 30}" fill="#b98f4c" opacity=".05"/>`; }
   o += dd(G.verde, 'fill="#a9b67a" stroke="#76854a" stroke-width="1.5" fill-rule="evenodd" opacity=".85"');
@@ -22,37 +25,76 @@ function sfondoMappa(dettagli = true) {
   const dentro = (s, w) => dd(s, `fill="none" stroke="#f3e7c6" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"`);
   o += strada(G.C, 3) + strada(G.B, 5) + strada(G.A, 8) + dentro(G.C, 3) + dentro(G.B, 5) + dentro(G.A, 8);
   o += dd(G.rail, 'fill="none" stroke="#5b4a33" stroke-width="4"') + dd(G.rail, 'fill="none" stroke="#e4d2a4" stroke-width="2" stroke-dasharray="9 9"');
-  const coppia = new Set(LINEE.piedi.map(p => p.slice().sort().join()));
-  o += LINEE.cunicolo.map(([a, b]) => `<path d="${curva(C[a], C[b], 40)}" fill="none" stroke="#1c1a17" stroke-width="3" stroke-dasharray="2 9" stroke-linecap="round"/>`).join('');
-  o += LINEE.piedi.map(([a, b]) => `<path d="${curva(C[a], C[b], 5)}" fill="none" stroke="#fff6da" stroke-width="6" opacity=".7"/><path d="${curva(C[a], C[b], 5)}" fill="none" stroke="#b8741a" stroke-width="3"/>`).join('');
-  o += LINEE.omnibus.map(([a, b]) => { const d = curva(C[a], C[b], coppia.has([a, b].sort().join()) ? 26 : 16); return `<path d="${d}" fill="none" stroke="#f3e7c6" stroke-width="8" opacity=".75"/><path d="${d}" fill="none" stroke="#1d6f62" stroke-width="4.5"/>`; }).join('');
+  o += LINEE.cunicolo.map(([a, b]) => `<path d="${curvaLinea('cunicolo', a, b)}" fill="none" stroke="#1c1a17" stroke-width="3" stroke-dasharray="2 9" stroke-linecap="round"/>`).join('');
+  o += LINEE.piedi.map(([a, b]) => `<path d="${curvaLinea('piedi', a, b)}" fill="none" stroke="#fff6da" stroke-width="7" opacity=".75"/><path d="${curvaLinea('piedi', a, b)}" fill="none" stroke="#8f4a06" stroke-width="3.6" stroke-dasharray="8 5"/>`).join('');
+  o += LINEE.omnibus.map(([a, b]) => { const d = curvaLinea('omnibus', a, b); return `<path d="${d}" fill="none" stroke="#f3e7c6" stroke-width="8" opacity=".75"/><path d="${d}" fill="none" stroke="#1d6f62" stroke-width="4.5"/>`; }).join('');
   const m = linea(G.mini); o += `<path d="${m}" fill="none" stroke="#4a1016" stroke-width="10"/><path d="${m}" fill="none" stroke="#c23a45" stroke-width="6"/><path d="${m}" fill="none" stroke="#f6dcae" stroke-width="2" stroke-dasharray="3 10"/>`;
   if (dettagli) o += VIE.map(([n, x, y, x2, y2], i) => `<path id="via${i}" d="M${x} ${y - 9}L${x2} ${y2 - 9}" fill="none"/><text class="via"><textPath href="#via${i}">${n}</textPath></text>`).join('');
+  o += '<path d="M790 -600V1540M-600 440H2200" stroke="#7a1f24" stroke-width="2.5" stroke-dasharray="16 7 3 7" opacity=".55"/>' + [[100, 72], [1345, 66], [100, 905], [1500, 905]].map(([x, y], i) => `<text class="rione" x="${x}" y="${y}">${QUARTIERI[i]}</text>`).join('');
   return o + usura(dettagli);
 }
+// Nomi dei luoghi: per ciascuno si prova sotto, sopra e di lato, e si tiene il posto più libero.
+const ETICHETTE = (() => {
+  const messe = [], tocca = (a, b) => Math.max(0, Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]));
+  const vap = new Set(LINEE.vapore.flat()), cun = new Set(LINEE.cunicolo.flat()), ostacoli = CASELLE.map(c => { const r = vap.has(c.id) ? 30 : 21; return [c.x - r, c.y - r, 2 * r, 2 * r]; });
+  for (const c of CASELLE) { if (c.tipo === 'P') ostacoli.push([c.x - 22, c.y - 38, 24, 20]); if (NASCONDIGLI.includes(c.id)) ostacoli.push([c.x + 6, c.y - 37, 22, 18]); if (cun.has(c.id)) ostacoli.push([c.x - 34, c.y - 8, 14, 18]); if (c.id === UFFICIO) ostacoli.push([c.x - 50, c.y - 31, 32, 32]); }
+  for (const c of CASELLE.filter(c => c.tipo !== 'S')) {
+    const parole = c.nome.split(' '), righe = [c.nome]; if (c.nome.length > 13 && parole.length > 1) { let k = 1, m = 99; for (let i = 1; i < parole.length; i++) { const l = Math.max(parole.slice(0, i).join(' ').length, parole.slice(i).join(' ').length); if (l < m) { m = l; k = i; } } righe.splice(0, 1, parole.slice(0, k).join(' '), parole.slice(k).join(' ')); }
+    const w = Math.max(...righe.map(r => r.length)) * 9.4 + 4, h = righe.length * 19 + 3, r = vap.has(c.id) ? 31 : 22; let meglio = null;
+    [[0, r, 0], [0, -r - h, 3], [w / 2 + r + 2, -h / 2, 5], [-w / 2 - r - 2, -h / 2, 5], [w / 2, r - 6, 6], [-w / 2, r - 6, 6], [w / 2, -r - h + 6, 7], [-w / 2, -r - h + 6, 7]].forEach(([dx, dy, base]) => {
+      const q = [c.x + dx - w / 2, c.y + dy, w, h]; let v = base * 6; for (const o of ostacoli) v += tocca(q, o); for (const m of messe) v += tocca(q, m.r) * 1.5; if (q[0] < 62 || q[0] + w > 1548 || q[1] < 20 || q[1] + h > 930) v += 2000;
+      if (!meglio || v < meglio.v) meglio = { v, r: q, x: c.x + dx, righe };
+    });
+    messe.push(meglio);
+  }
+  return messe;
+})();
 function caselleMappa() {
   const omn = new Set(LINEE.omnibus.flat()), vap = new Set(LINEE.vapore.flat()), cun = new Set(LINEE.cunicolo.flat());
   return CASELLE.map(c => {
     let s = `<g class="casella" data-c="${c.id}" transform="translate(${c.x} ${c.y})">`;
-    if (vap.has(c.id)) s += `<rect x="-19" y="-19" width="38" height="38" rx="4" transform="rotate(45)" fill="#c23a45" stroke="#4a1016" stroke-width="2"/>`;
-    s += `<circle r="16" fill="#fbf3dc" stroke="#6b3f0c" stroke-width="2.5"/>`;
-    if (omn.has(c.id)) s += `<path d="M-14.6 6.5a16 16 0 0 0 29.2 0z" fill="#1d6f62" stroke="#0d3f37" stroke-width="1"/>`;
-    s += `<text class="num" y="4.5">${c.id + 1}</text>`;
-    if (c.tipo === 'P') s += `<path d="M-13 -25c-7 0-7-9 0-9 0-8 11-8 11 0 7 0 7 9 0 9h-4v5h-3v-5z" fill="#4c6b2c" stroke="#26380f"/>`;
-    if (c.id === UFFICIO) s += `<circle r="21" fill="none" stroke="#d8a83c" stroke-width="5"/><circle r="24" fill="none" stroke="#4a2f08" stroke-width="1.5"/><g transform="translate(-32 -14)"><circle r="14" fill="#1c1a17" stroke="#d8a83c" stroke-width="2"/><image href="logo-e.png" x="-12" y="-12" width="24" height="24"/></g>`;
+    if (vap.has(c.id)) s += `<rect x="-21" y="-21" width="42" height="42" rx="4" transform="rotate(45)" fill="#c23a45" stroke="#4a1016" stroke-width="2"/>`;
+    s += `<circle r="19" fill="#fbf3dc" stroke="#6b3f0c" stroke-width="2.5"/>`;
+    if (omn.has(c.id)) s += `<path d="M-17 8.5a19 19 0 0 0 34 0z" fill="#1d6f62" stroke="#0d3f37" stroke-width="1"/>`;
+    s += `<text class="num casa" y="5.5">${c.id + 1}</text>`;
+    if (c.tipo === 'P') s += `<path d="M-15 -27c-7 0-7-9 0-9 0-8 11-8 11 0 7 0 7 9 0 9h-4v5h-3v-5z" fill="#4c6b2c" stroke="#26380f"/>`;
+    if (c.id === UFFICIO) s += `<circle r="23" fill="none" stroke="#d8a83c" stroke-width="5"/><circle r="26" fill="none" stroke="#4a2f08" stroke-width="1.5"/><g transform="translate(-34 -15)"><circle r="14" fill="#1c1a17" stroke="#d8a83c" stroke-width="2"/><image href="logo-e.png" x="-12" y="-12" width="24" height="24"/></g>`;
     if (NASCONDIGLI.includes(c.id)) s += `<path d="M6 -21h20M10 -22v-13h12v13z" fill="#1c1a17" stroke="#1c1a17" stroke-width="3"/>`;
-    if (cun.has(c.id)) s += `<path d="M-26 8v-8a6 6 0 0 1 12 0v8z" fill="#1c1a17" stroke="#e4d2a4"/>`;
+    if (cun.has(c.id)) s += `<path d="M-32 8v-8a6 6 0 0 1 12 0v8z" fill="#1c1a17" stroke="#e4d2a4"/>`;
     return s + '</g>';
-  }).join('') + CASELLE.filter(c => c.tipo !== 'S').map(c => `<text class="luogo" x="${c.x}" y="${c.y + (c.id === UFFICIO ? -31 : LINEE.vapore.flat().includes(c.id) ? 42 : 32)}">${c.nome}</text>`).join('');
+  }).join('') + ETICHETTE.map(e => `<text class="luogo">${e.righe.map((r, i) => `<tspan x="${e.x}" y="${e.r[1] + 17 + i * 19}">${r}</tspan>`).join('')}</text>`).join('');
 }
-const cornice = `<g transform="translate(1478 842)"><circle r="44" fill="#efe0b6" stroke="#6b4a1c" stroke-width="2"/><circle r="37" fill="none" stroke="#6b4a1c"/><path d="M0-34L7 0 0 34-7 0z" fill="#7a1f24" stroke="#3c2a10"/><path d="M-34 0L0-7 34 0 0 7z" fill="#cdb173" stroke="#3c2a10"/><text class="num" y="-48">N</text></g>
+const cornice = `<g transform="translate(1290 868)"><circle r="44" fill="#efe0b6" stroke="#6b4a1c" stroke-width="2"/><circle r="37" fill="none" stroke="#6b4a1c"/><path d="M0-34L7 0 0 34-7 0z" fill="#7a1f24" stroke="#3c2a10"/><path d="M-34 0L0-7 34 0 0 7z" fill="#cdb173" stroke="#3c2a10"/><text class="num" y="-48">N</text></g>
 <defs><linearGradient id="ottone" x1="0" y1="0" x2="1" y2=".6"><stop stop-color="#f0d385"/><stop offset=".55" stop-color="#b8842c"/><stop offset="1" stop-color="#e3bd62"/></linearGradient></defs>
 <g transform="translate(190 878) rotate(-4)"><rect x="-116" y="-32" width="236" height="68" rx="6" fill="#000" opacity=".35"/><rect x="-118" y="-36" width="236" height="68" rx="6" fill="url(#ottone)" stroke="#5b3d10" stroke-width="2.5"/><rect x="-112" y="-30" width="224" height="56" rx="4" fill="none" stroke="#5b3d10" opacity=".6"/><g fill="#5b3d10"><circle cx="-105" cy="-2" r="3"/><circle cx="105" cy="-2" r="3"/></g><image href="logo-inciso.png" x="-92" y="-25" width="184" height="26"/><text y="18" class="sotto">Agenzia investigativa, Perugia</text></g>`;
 const ELMETTO = '<path d="M-13 -36c0-12 5-18 13-18s13 6 13 18z" fill="#26344a" stroke="#0e1520" stroke-width="1.5"/><path d="M-3 -54h6v-5h-6zM-18 -36c8 5 28 5 36 0z" fill="#d8a83c" stroke="#0e1520"/>';
-const pedinaSVG = p => {
-  const c = CASELLE[p.pos], q = PERSONAGGI.find(x => x.id === p.id);
-  return `<g class="pedina" data-p="${p.id}" style="transform:translate(${c.x}px,${c.y}px)"><ellipse cy="1" rx="13" ry="5" fill="#000" opacity=".4"/><path d="M-13 -20L0 1 13 -20z" fill="${p.colore}" stroke="#1a120a" stroke-width="2"/>${q
-    ? ritratto(q, 66).replace('<svg ', '<svg x="-33" y="-78" ')
-    : `<circle cy="-42" r="26" fill="#d9c79c" stroke="${p.colore}" stroke-width="4"/>${ELMETTO}<text y="-22">${p.nome.split(' ')[1]}</text>`}</g>`;
+// Sceglie da che lato mettere ogni medaglione, così non copre numeri, nomi e altre pedine.
+const LATI = Array.from({ length: 16 }, (_, i) => { const a = -Math.PI / 2 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI / 8; return { x: Math.cos(a) * 52, y: Math.sin(a) * 52 }; });
+const fuoriDa = (x, y, r) => Math.hypot(Math.max(r[0] - x, 0, x - r[0] - r[2]), Math.max(r[1] - y, 0, y - r[1] - r[3]));
+function disponi(pedine) {
+  const messe = [], esito = {};
+  for (const p of pedine) {
+    const c = CASELLE[p.pos]; let meglio = null;
+    LATI.forEach((l, i) => {
+      const x = c.x + l.x, y = c.y + l.y; let v = i * .15;
+      for (const k of CASELLE) { const d = Math.hypot(k.x - x, k.y - y); if (d < 48) v += (pedine.some(q => q.pos === k.id) ? 60 : 40) * (48 - d) / 20 + 8; }
+      for (const e of ETICHETTE) { const d = fuoriDa(x, y, e.r); if (d < 27) v += (27 - d) * .9; }
+      for (const m of messe) { const d = Math.hypot(m.x - x, m.y - y); if (d < 58) v += (58 - d) * 3; }
+      if (x < 88 || x > 1522 || y < 48 || y > 902) v += 90;
+      if (!meglio || v < meglio.v) meglio = { v, x, y, l };
+    });
+    messe.push(meglio); esito[p.id] = meglio.l;
+  }
+  return esito;
+}
+const pedinaSVG = (p, _, tutte) => {
+  const c = CASELLE[p.pos], q = PERSONAGGI.find(x => x.id === p.id), l = disponi(tutte)[p.id];
+  return `<g class="pedina" data-p="${p.id}" style="transform:translate(${c.x}px,${c.y}px)"><g class="veicolo"></g><g class="punta" style="transform:rotate(${Math.atan2(l.y, l.x)}rad)"><path d="M21 0L44 -13V13z" fill="${p.colore}" stroke="#1a120a" stroke-width="2"/></g><g class="gettone" style="transform:translate(${l.x}px,${l.y}px)">${q
+    ? ritratto(q, 60).replace('<svg ', '<svg x="-30" y="-30" ')
+    : `<circle r="24" fill="#d9c79c" stroke="${p.colore}" stroke-width="4"/><g transform="translate(0 40)">${ELMETTO}</g><text y="19">${p.nome.split(' ')[1]}</text>`}</g></g>`;
 };
-const mascheraSVG = (id, extra = '') => `<g transform="translate(${CASELLE[id].x} ${CASELLE[id].y - 40})"><path d="M-14 22L0 40 14 22z" fill="#0d1512" stroke="#f2d98a" stroke-width="2"/><circle r="27" fill="#20362d" stroke="#f2d98a" stroke-width="3"/><g transform="translate(0 -2) scale(.46)">${MASCHERA}</g>${extra}</g>`;
+// Luogo di un crimine scoperto, e quartieri della segnalazione iniziale.
+const sigillo = id => `<g transform="translate(${CASELLE[id].x} ${CASELLE[id].y})"><circle r="28" fill="#a02a2f" fill-opacity=".22" stroke="#a02a2f" stroke-width="5"/><g transform="translate(-24 -24)"><circle r="13" fill="#a02a2f" stroke="#f3e7c6" stroke-width="2"/><path d="M-5-5L5 5M5-5L-5 5" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/></g></g>`;
+const quartieriSVG = visto => `<g class="avvistato">${[[-600, -600, 1390, 1040], [790, -600, 1410, 1040], [-600, 440, 1390, 1100], [790, 440, 1410, 1100]].map(([x, y, w, h], i) => visto.includes(i) ? '' : `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#1a1006" opacity=".42"/>`).join('')}</g>`;
+// Il Fantasma sta sopra la casella, oppure di lato se la casella è vicina al bordo alto.
+const mascheraSVG = (id, extra = '', suolo = CASELLE[id]) => `<g transform="translate(${suolo.y < 90 ? suolo.x - 56 : suolo.x} ${suolo.y < 90 ? suolo.y : suolo.y - 56})"><path ${suolo.y < 90 ? 'transform="rotate(-90)"' : ''} d="M-14 22L0 38 14 22z" fill="#0d1512" stroke="#f2d98a" stroke-width="2"/><circle r="27" fill="#20362d" stroke="#f2d98a" stroke-width="3"/><g transform="translate(0 -2) scale(.46)">${MASCHERA}</g>${extra}</g>`;

@@ -27,10 +27,12 @@ const mie = () => M.v.pedine.filter(p => p.id === M.tu || p.guida === M.tu);
 const fant = () => M.v.fantasmaId === M.tu;
 const toccaMe = () => !M.pausa && (fant() ? M.v.fase === 'fantasma' : M.v.fase === 'investigatori' && mie().some(p => !p.fatto));
 
+$('avvia').onclick = () => manda({ t: 'inizia' });
 function disegna() {
   const g = M.t === 'gioco' && M.v; $('sala').hidden = !!g; $('gioco').hidden = !g;
   if (!g) {
-    const presi = M.presi || []; $('salat').textContent = M.t === 'gioco' ? 'Partita in corso. Se ne facevi parte, scegli il tuo personaggio per rientrare.' : M.tu ? 'Tutto pronto. Guarda lo schermo del PC per l\'inizio, oppure cambia personaggio.' : 'Scegli il tuo personaggio.';
+    const presi = M.presi || []; $('salat').textContent = M.t === 'gioco' ? 'Partita in corso. Se ne facevi parte, scegli il tuo personaggio per rientrare.' : M.tu ? (presi.length < 2 ? 'Sei dentro. Aspetta che almeno un altro giocatore scelga il personaggio.' : `Siete pronti in ${presi.length}. Quando ci siete tutti, iniziate la caccia da qui o dal PC.`) : 'Sei collegato. Ora tocca il tuo personaggio per entrare in partita.';
+    $('avvia').hidden = !(M.t === 'sala' && M.tu && presi.length > 1);
     $('scelta').innerHTML = PERSONAGGI.map(p => `<button data-id="${p.id}" class="${M.tu === p.id ? 'mio' : ''}" ${presi.includes(p.id) && M.tu !== p.id ? 'disabled' : ''}><img src="volti/${p.id}.webp" alt="" style="border-color:${p.colore}"><b>${p.nome}</b><small>${p.ruolo}</small><em>${p.motto}</em></button>`).join('');
     $('scelta').onclick = e => { const b = e.target.closest('button'); if (b) manda({ t: 'prendi', token, id: b.dataset.id }); }; return;
   }
@@ -46,7 +48,7 @@ function disegna() {
 function mappaMini(v, F, pos, mosse) {
   const s = $('mini'); if (!s.firstChild) s.innerHTML = sfondoMappa(false) + caselleMappa() + '<g id="sopra"></g>';
   centro ??= { x: CASELLE[pos].x, y: CASELLE[pos].y }; vista();
-  let o = v.blocchi.map(b => `<path d="M-20-20L20 20M20-20L-20 20" transform="translate(${CASELLE[b].x} ${CASELLE[b].y})" stroke="#a02a2f" stroke-width="7"/>`).join('') + v.pedine.map(pedinaSVG).join('');
+  let o = (v.registro.length < v.apparizioni[0] ? quartieriSVG(v.visto) : '') + v.luoghi.map(sigillo).join('') + v.blocchi.map(b => `<path d="M-20-20L20 20M20-20L-20 20" transform="translate(${CASELLE[b].x} ${CASELLE[b].y})" stroke="#a02a2f" stroke-width="7"/>`).join('') + v.pedine.map(pedinaSVG).join('');
   if (v.vista != null) o += `<circle class="apparso" cx="${CASELLE[v.vista].x}" cy="${CASELLE[v.vista].y}" r="32" fill="none" stroke="#a02a2f" stroke-width="6"/>`;
   if (v.f) o += v.f.scene.map(x => `<g transform="translate(${CASELLE[x].x} ${CASELLE[x].y})"><circle r="27" fill="none" stroke="${v.f.fatte.includes(x) ? '#777' : '#a02a2f'}" stroke-width="6" stroke-dasharray="10 5"/></g>`).join('');
   if (F) o += mascheraSVG(pos);
@@ -78,13 +80,13 @@ function comandi(v, F, p, mosse) {
     if (io.abilita === 'divieto') o += `<div class="due"><button data-ab="omnibus" ${ok ? '' : 'disabled'}>Vieta l'omnibus</button><button data-ab="vapore" ${ok ? '' : 'disabled'}>Vieta il Minimetrò</button></div>`;
     else if (io.abilita === 'salto') o += '<div class="due">' + [0, 1, 2, 3, 4, 24].map(x => `<button data-ab="${x}" ${ok && !io.fatto && !v.pedine.some(q => q.pos === x) ? '' : 'disabled'}>${CASELLE[x].nome}</button>`).join('') + '</div>';
     else o += `<button data-ab ${ok && !(io.abilita === 'scatto' && io.fatto) ? '' : 'disabled'}>Usa l'abilità</button>`;
-    const ind = v.eventi.filter(e => e.tipo === 'abilita' || e.tipo === 'apparizione').slice(-3).reverse(); if (ind.length) o += '<h2>Ultimi indizi</h2><p class="nota">' + ind.map(e => e.testo).join('<br>') + '</p>';
+    const ind = v.eventi.filter(e => ['abilita', 'apparizione', 'segnalazione', 'scoperta'].includes(e.tipo)).slice(-3).reverse(); if (ind.length) o += '<h2>Ultimi indizi</h2><p class="nota">' + ind.map(e => e.testo).join('<br>') + '</p>';
   }
   if (M.pausa && v.fase !== 'fine') o = '<button data-pausa>Riprendi la partita</button><p class="nota">Il tempo è fermo e nessuno può muoversi. Per chiudere la partita usate il PC.</p>' + o;
   $('comandi').innerHTML = v.fase === 'fine' ? '<p class="nota">Guardate il PC per il percorso completo del Fantasma e per iniziare una nuova partita.</p>' : o;
-  $('istruzioni').innerHTML = F ? `<h3>Obiettivo</h3><p>Resisti ${v.turni} turni oppure compi ${v.scene} crimini nei luoghi cerchiati di rosso.</p><h3>Le tue mosse</h3><p>Gli altri vedono solo il mezzo che usi. Dopo le mosse ${v.apparizioni.join(', ')} devi mostrarti.</p><p>Il biglietto nero nasconde il mezzo e apre i cunicoli etruschi. La doppia mossa ti fa muovere due volte.</p><h3>Nascondigli</h3><p>Nelle caselle con il cilindro puoi prendere un biglietto, saltare un'apparizione o fuggire in mongolfiera, una volta sola.</p><p>Se un investigatore arriva sulla tua casella, sei catturato.</p>`
-    : `<h3>Obiettivo</h3><p>Raggiungi la casella del Fantasma entro ${v.turni} turni. Vincete e perdete tutti insieme.</p><h3>Le tue mosse</h3><p>Ogni spostamento consuma un biglietto. Due investigatori non possono stare sulla stessa casella.</p><p>Se passi dall'ufficio Breinstorm, casella ${UFFICIO + 1}, recuperi un biglietto a scelta. Vale una volta per partita.</p><h3>Come trovarlo</h3><p>Sul PC vedete i mezzi usati dal Fantasma. Dopo le mosse ${v.apparizioni.join(', ')} deve mostrarsi: da lì ragionate su dove può essere arrivato.</p><p>Se compie ${v.scene} crimini, vince lui.</p>`;
-  $('istruzioni').innerHTML += '<h3>Pausa</h3><p>Chiunque può fermare e riprendere la partita con il tasto in alto a destra. Per terminarla si usa il PC.</p><h3>Mappa</h3><p>Linea ocra: a piedi. Linea verde: omnibus. Linea rossa: Minimetrò a vapore. Puntini neri: cunicoli, solo per il Fantasma.</p>';
+  $('istruzioni').innerHTML = F ? `<h3>Obiettivo</h3><p>Resisti ${v.turni} turni oppure compi ${v.scene} crimini. Hai ${M.v.f?.scene.length || 3} luoghi possibili, cerchiati di rosso.</p><p>Ogni crimine lascia una traccia: il luogo compare sulla mappa dopo la tua mossa successiva.</p><h3>Le tue mosse</h3><p>Gli altri vedono solo il mezzo che usi. Dopo le mosse ${v.apparizioni.join(', ')} devi mostrarti.</p><p>Il biglietto nero nasconde il mezzo e apre i cunicoli etruschi. La doppia mossa ti fa muovere due volte.</p><h3>Nascondigli</h3><p>Nelle caselle con il cilindro puoi prendere un biglietto, saltare un'apparizione o fuggire in mongolfiera, una volta sola.</p><p>Se un investigatore arriva sulla tua casella, sei catturato.</p>`
+    : `<h3>Obiettivo</h3><p>Raggiungi la casella del Fantasma entro ${v.turni} turni. Vincete e perdete tutti insieme.</p><h3>Le tue mosse</h3><p>Ogni spostamento consuma un biglietto. Due investigatori non possono stare sulla stessa casella.</p><p>Se passi dall'ufficio Breinstorm, casella ${UFFICIO + 1}, recuperi un biglietto a scelta. Vale una volta per partita.</p><h3>Come trovarlo</h3><p>Sul PC vedete i mezzi usati dal Fantasma. Dopo le mosse ${v.apparizioni.join(', ')} deve mostrarsi: da lì ragionate su dove può essere arrivato.</p><p>All'inizio un testimone indica due quartieri: il Fantasma parte da uno di quelli. I quartieri sono divisi dalle linee rosse tratteggiate.</p><p>Se compie ${v.scene} crimini, vince lui. Il luogo di un crimine si scopre dopo la sua mossa successiva.</p>`;
+  $('istruzioni').innerHTML += '<h3>Pausa</h3><p>Chiunque può fermare e riprendere la partita con il tasto in alto a destra. Per terminarla si usa il PC.</p><h3>Mappa</h3><p>Linea marrone tratteggiata: a piedi. Linea verde: omnibus. Linea rossa: Minimetrò a vapore. Puntini neri: cunicoli, solo per il Fantasma.</p>';
 }
 $('gioco').addEventListener('click', e => {
   const b = e.target.closest('button,.bersaglio'); if (!b || !M?.v) return; const d = b.dataset, F = fant(), mosse = F ? M.v.mosse : M.v.mosse[attiva] || [];
@@ -98,4 +100,5 @@ $('gioco').addEventListener('click', e => {
 $('gioco').addEventListener('change', e => { if (e.target.id === 'nero') nero = e.target.checked; });
 { let t = null; const s = $('mini'); s.addEventListener('pointerdown', e => { t = { x: e.clientX, y: e.clientY }; }); addEventListener('pointerup', () => { t = null; });
   s.addEventListener('pointermove', e => { if (!t || !centro) return; const k = zoom / s.clientWidth; centro.x = Math.min(1550, Math.max(50, centro.x - (e.clientX - t.x) * k)); centro.y = Math.min(920, Math.max(20, centro.y - (e.clientY - t.y) * k)); t = { x: e.clientX, y: e.clientY }; vista(); }); }
+setInterval(() => { try { if (con?.open) con.send({ t: 'vivo', token }); } catch {} }, 3000);
 collega();

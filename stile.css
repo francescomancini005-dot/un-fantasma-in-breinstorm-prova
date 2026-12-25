@@ -9,8 +9,9 @@ button:hover{filter:brightness(1.07)}button:disabled{opacity:.45;cursor:default;
 button.sec{background:var(--verde3);color:var(--carta);border-color:#7d6433}button.rosso{background:linear-gradient(#b9393e,#7e1d22);color:#fff;border-color:#3e0b0e}
 .ritratto{display:block;flex:none}
 svg text{font-family:Spectral,Georgia,serif}.num{font-size:15px;font-weight:600;text-anchor:middle;fill:#2a1a08}
-.luogo{font-family:Fell,Georgia,serif!important;font-size:16px;text-anchor:middle;fill:#2a1a08;paint-order:stroke;stroke:#f3e7c6;stroke-width:4px;stroke-linejoin:round}
+.num.casa{font-size:20px}.num.tappa{fill:#fff;font-size:14px}.rione{font:44px FellSC,Georgia,serif!important;fill:#7a1f24;opacity:.5;text-anchor:middle}
+.luogo{font-family:Fell,Georgia,serif!important;font-size:20px;text-anchor:middle;fill:#2a1a08;paint-order:stroke;stroke:#f3e7c6;stroke-width:4px;stroke-linejoin:round}
 .via{font-style:italic;font-family:Fell,Georgia,serif!important;font-size:14px;fill:#6b4a1c;paint-order:stroke;stroke:#e9d9ae;stroke-width:3px}
 .sotto{font-family:FellSC,Georgia,serif!important;font-size:13px;text-anchor:middle;fill:#241608}
-.pedina{transition:transform .7s ease}.pedina text{font:700 14px Spectral,Georgia,serif;fill:#fff;text-anchor:middle;paint-order:stroke;stroke:#0008;stroke-width:2px}
+.gettone,.punta{transition:transform .35s ease}.pedina text{font:700 14px Spectral,Georgia,serif;fill:#fff;text-anchor:middle;paint-order:stroke;stroke:#0008;stroke-width:2px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

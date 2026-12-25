@@ -11,6 +11,8 @@ const Suoni = (() => {
   }
   const effetti = {
     passo: t => { nota(150, t, 0.09, 0.3, 'sine'); nota(120, t + 0.16, 0.09, 0.25, 'sine'); },
+    omnibus: t => { for (let i = 0; i < 8; i++) nota(i % 2 ? 620 : 780, t + i * 0.15 + (i % 2 ? 0.02 : 0), 0.06, 0.13, 'square'); },
+    vapore: t => { [740, 932].forEach(f => nota(f, t, 0.6, 0.07, 'sine')); for (let i = 0; i < 7; i++) nota(70 + i * 3, t + 0.5 + i * 0.15, 0.1, 0.3, 'sawtooth'); },
     campana: t => [0, 0.45, 0.9].forEach(k => { nota(880, t + k, 1.2, 0.16, 'sine'); nota(1318, t + k, 0.8, 0.07, 'sine'); }),
     crimine: t => { nota(55, t, 2.6, 0.45, 'sawtooth'); nota(58, t, 2.6, 0.3, 'triangle'); [71, 70, 65, 64].forEach((n, i) => nota(hz(n), t + 0.3 + i * 0.22, 1.1, 0.13)); },
     vittoria: t => [60, 64, 67, 72, 76, 79].forEach((n, i) => nota(hz(n), t + i * 0.13, 1.4, 0.18)),
