@@ -1,0 +1,16 @@
+@font-face{font-family:Fell;src:url(fonts/im-fell-english-latin-400-normal.woff2)}@font-face{font-family:Fell;font-style:italic;src:url(fonts/im-fell-english-latin-400-italic.woff2)}
+@font-face{font-family:FellSC;src:url(fonts/im-fell-english-sc-latin-400-normal.woff2)}
+@font-face{font-family:Spectral;src:url(fonts/spectral-latin-400-normal.woff2)}@font-face{font-family:Spectral;font-weight:600 700;src:url(fonts/spectral-latin-600-normal.woff2)}
+:root{--verde:#12352b;--verde2:#0c261f;--verde3:#1d4a3d;--ottone:#d2a955;--carta:#f1e4c3;--ink:#2a2018;--rosso:#a02a2f}
+*{box-sizing:border-box;margin:0}html{color-scheme:dark}body{background:var(--verde2);color:var(--carta);font:17px/1.45 Spectral,Georgia,serif}
+h1,h2,h3{font-family:FellSC,Fell,Georgia,serif;font-weight:400;line-height:1.08;color:var(--ottone)}
+button{font:600 17px/1.2 Spectral,Georgia,serif;color:var(--ink);background:linear-gradient(#e6c67d,#bd913f);border:1px solid #6b4a1c;border-radius:6px;padding:12px 18px;min-height:46px;cursor:pointer;box-shadow:inset 0 1px #fff6,0 2px 5px #0006}
+button:hover{filter:brightness(1.07)}button:disabled{opacity:.45;cursor:default;filter:none}button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+button.sec{background:var(--verde3);color:var(--carta);border-color:#7d6433}button.rosso{background:linear-gradient(#b9393e,#7e1d22);color:#fff;border-color:#3e0b0e}
+.ritratto{display:block;flex:none}
+svg text{font-family:Spectral,Georgia,serif}.num{font-size:15px;font-weight:600;text-anchor:middle;fill:#2a1a08}
+.luogo{font-family:Fell,Georgia,serif!important;font-size:16px;text-anchor:middle;fill:#2a1a08;paint-order:stroke;stroke:#f3e7c6;stroke-width:4px;stroke-linejoin:round}
+.via{font-style:italic;font-family:Fell,Georgia,serif!important;font-size:14px;fill:#6b4a1c;paint-order:stroke;stroke:#e9d9ae;stroke-width:3px}
+.sotto{font-family:FellSC,Georgia,serif!important;font-size:13px;text-anchor:middle;fill:#241608}
+.pedina{transition:transform .7s ease}.pedina text{font:700 14px Spectral,Georgia,serif;fill:#fff;text-anchor:middle;paint-order:stroke;stroke:#0008;stroke-width:2px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

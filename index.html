@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Un fantasma in Breinstorm</title>
+<link rel="stylesheet" href="stile.css"><link rel="stylesheet" href="pc.css"></head><body>
+<main id="ingresso">
+  <section class="copertina"><svg id="fondale" viewBox="380 120 900 640" preserveAspectRatio="xMidYMid slice" aria-hidden="true"></svg>
+    <div class="titolo"><div class="targa"><img src="logo-inciso.png" alt="Breinstorm"></div><h1>Un fantasma in Breinstorm</h1><p>Si aggira per Madonna Alta. Prendetelo prima che colpisca ancora.</p></div></section>
+  <section class="banco">
+    <div class="qr"><div id="qr"></div><p>Inquadra il codice con il telefono</p><p class="codice" id="codice">Collegamento in corso</p></div>
+    <div class="sala"><h2>La squadra</h2><div id="posti"></div>
+      <div class="modi"><button class="modo attivo">Caccia</button><button class="modo sec" disabled>Indagine e caccia (in arrivo)</button></div>
+      <div class="avvio"><button id="inizia" disabled>Inizia la caccia</button><button id="riprendi" class="sec" hidden>Riprendi la partita interrotta</button><p id="attesa" role="status"></p></div></div>
+  </section>
+</main>
+<main id="partita" hidden>
+  <div id="tavolo"><svg id="mappa" viewBox="55 15 1500 920" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Mappa di Madonna Alta e dintorni"></svg></div>
+  <aside>
+    <header><h1>Un fantasma in Breinstorm</h1><div class="stato"><div><p id="turno"></p><p id="fase" role="status"></p></div><div id="tempo" aria-label="Secondi rimasti"></div></div></header>
+    <section class="fantasma"><div id="fgra"></div><div><h2>Il Fantasma</h2><p id="fnome"></p><p id="fris"></p></div><div id="crimini" aria-label="Crimini compiuti"></div></section>
+    <section><h3>Diario delle mosse</h3><ol id="diario"></ol></section>
+    <section class="lista"><h3>Investigatori</h3><div id="squadra"></div></section>
+    <section class="cronaca"><h3>Ultime notizie</h3><ul id="cronaca"></ul></section>
+    <footer><button id="pausa" class="sec">Pausa</button><button id="audio" class="sec">Musica attiva</button><button id="entra" class="sec">QR code</button><button id="esci" class="sec">Termina</button></footer>
+  </aside>
+</main>
+<div id="fermo" role="dialog" aria-label="Partita in pausa" hidden></div>
+<div id="scena" hidden></div>
+<div id="giornale" hidden><article></article></div>
+<p class="crediti">Dati della mappa © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></p>
+<script src="vendor/peerjs.min.js"></script><script src="vendor/qrcode.js"></script>
+<script src="js/dati.js"></script><script src="js/motore.js"></script><script src="js/personaggi.js"></script><script src="js/geografia.js"></script><script src="js/mappa.js"></script><script src="js/rete.js"></script><script src="js/suoni.js"></script><script src="js/pc.js"></script>
+</body></html>
